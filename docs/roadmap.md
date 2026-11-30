@@ -40,7 +40,7 @@ These actions were completed by the repository owner. New release workflows stil
 | R7 | Public repository: every workflow runs on GitHub-hosted runners (free for public repositories, isolated from the organization's network); none may use the self-hosted pool (O8) | High | **Done** |
 | R8 | Real Windows in CI: the `windows-install` job installs the NSIS installer and the MSI on `windows-2025`, checks files, shortcut and registry, launches Readout (the window title proves the UI loaded) and opens a file, then uninstalls (`scripts/ci/test-installer-windows.ps1`) | High | **Done** |
 | R9 | Distinct application and tray icon assets using the ZTG palette and wordmark cursor; transparent backgrounds | Medium | **Built** for Scanner, Copy, TFTP and Readout. Scanner, TFTP and Readout consumers updated; Copy desktop consumers remain in its future slices |
-| R10 | Every tool must support Check for updates; shared version/release checks, safe browser handoff and CLI JSON status | High | **Built** for Scanner/Readout/TFTP UI and Scanner/TFTP CLI; shared Copy support ready, application action required when Copy ships. Automatic installation remains future work; `docs/updates.md` |
+| R10 | Every tool must support Check for updates; shared version/release checks, safe browser handoff and CLI JSON status | High | **Built** for Scanner/Readout/TFTP/Copy UI and Scanner/TFTP/Copy CLI (`ztg-copy check-updates [--json]`, desktop toolbar button; reports `unreleased` until the first `copy-v` release). Directory has an initial CLI that reports `unreleased` without a request until D8. Automatic installation remains future work; `docs/updates.md` |
 
 ## 3. ZTG Readout
 
