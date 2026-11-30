@@ -379,9 +379,13 @@ Decisions for D4 (November 30, 2026):
   remoting as the signed-in AD account (to an Exchange server for B, to the host with the management tools for C),
   parameters as JSON on standard input.
 - Delegated permissions added for onboarding, requested only when onboarding is switched on:
-  `LicenseAssignment.ReadWrite.All` (licenses), `GroupMember.ReadWrite.All` (cloud groups) and `User.ReadWrite.All`
-  (usage location on the cloud user when AD does not supply it); the technician also needs a role that allows
-  them, for example License Administrator and Groups Administrator, or User Administrator.
+  `LicenseAssignment.ReadWrite.All` (licenses), `GroupMember.ReadWrite.All` (cloud groups) and `User.ReadUpdate.All`
+  (usage location on the cloud user when AD does not supply it). `User.ReadUpdate.All` is Microsoft's least
+  privileged permission for updating a user and cannot delete one; `User.ReadWrite.All` is never requested, because
+  together with `GroupMember.ReadWrite.All` a malformed member removal can delete the user (Microsoft Learn,
+  group-delete-members). Whether `User.ReadUpdate.All` exists in GCC High and DoD is to confirm. The technician
+  also needs a role that allows these, for example License Administrator and Groups Administrator, or User
+  Administrator.
 - Shared mailbox access for starters needs the Exchange Online module and arrives with D5's mailbox steps.
 
 ### 8.3 Offboarding

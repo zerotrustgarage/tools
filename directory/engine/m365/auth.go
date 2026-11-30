@@ -40,6 +40,32 @@ var graphScopes = []string{
 	"AuditLog.Read.All",
 }
 
+// onboardingScopes are the delegated permissions the onboarding writes need
+// (design 8.2a), requested only when Settings.Onboarding is on. Each is the
+// least privileged delegated permission Microsoft Learn names for the call:
+//   - LicenseAssignment.ReadWrite.All: POST /users/{id}/assignLicense
+//     (https://learn.microsoft.com/en-us/graph/api/user-assignlicense?view=graph-rest-1.0).
+//   - GroupMember.ReadWrite.All: POST /groups/{id}/members/$ref and
+//     DELETE /groups/{id}/members/{id}/$ref
+//     (https://learn.microsoft.com/en-us/graph/api/group-post-members?view=graph-rest-1.0,
+//     https://learn.microsoft.com/en-us/graph/api/group-delete-members?view=graph-rest-1.0).
+//   - User.ReadUpdate.All: PATCH /users/{id} for usageLocation
+//     (https://learn.microsoft.com/en-us/graph/api/user-update?view=graph-rest-1.0
+//     lists it as least privileged, User.ReadWrite.All as higher). It reads
+//     and updates users but cannot delete them: deleting a user needs
+//     User.ReadWrite.All (user-delete), which together with
+//     GroupMember.ReadWrite.All would let a DELETE on a member without /$ref
+//     delete the user (group-delete-members, caution).
+//
+// subscribedSkus needs LicenseAssignment.Read.All or the higher
+// Organization.Read.All, already requested; reading a group needs
+// GroupMember.Read.All, also already requested.
+var onboardingScopes = []string{
+	"LicenseAssignment.ReadWrite.All",
+	"GroupMember.ReadWrite.All",
+	"User.ReadUpdate.All",
+}
+
 // oidcScopes are OpenID Connect scopes: openid and profile return an id_token
 // with preferred_username (Account), offline_access a refresh token.
 var oidcScopes = []string{"openid", "profile", "offline_access"}
@@ -56,6 +82,9 @@ func Scopes(s Settings) ([]string, error) {
 	names := append([]string(nil), graphScopes...)
 	if s.CloudSync {
 		names = append(names, "Application.Read.All", "Synchronization.Read.All", "Synchronization.ReadWrite.All")
+	}
+	if s.Onboarding {
+		names = append(names, onboardingScopes...)
 	}
 	out := make([]string, 0, len(names)+len(oidcScopes))
 	for _, n := range names {
