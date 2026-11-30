@@ -264,7 +264,7 @@ func TestScriptIsFixed(t *testing.T) {
 			t.Errorf("script contains %q", bad)
 		}
 	}
-	if strings.ContainsRune(s, '—') {
+	if strings.ContainsRune(s, '\u2014') {
 		t.Error("em dash in the script")
 	}
 }

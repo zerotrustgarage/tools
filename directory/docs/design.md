@@ -387,6 +387,11 @@ Decisions for D4 (November 30, 2026):
   also needs a role that allows these, for example License Administrator and Groups Administrator, or User
   Administrator.
 - Shared mailbox access for starters needs the Exchange Online module and arrives with D5's mailbox steps.
+- Open item for the lab (model C): the Recipient Management snap-in runs in a remote session on the tools host and
+  must reach a DC as the user, a Kerberos double hop that fails without delegation (CredSSP is not used). If the
+  lab confirms the failure, run the snap-in locally on the console host with the signed-in account's network
+  credentials (as `runas /netonly` does) instead of remoting. Also, a customer who shut down but did not uninstall
+  the last Exchange server still has its server object in AD and detects as model B; the setting can override.
 
 ### 8.3 Offboarding
 
