@@ -176,6 +176,15 @@ jobs:
           -Msi "dist/ZTG-TFTP-$env:VERSION-x64.msi"
           -Portable "dist/ZTG-TFTP-$env:VERSION-x64-portable.zip"
           -Version $env:VERSION -RequireSignatures
+      # test-windows.ps1 points at these logs when an install, repair or removal fails, as
+      # tftp.yml does; this job holds no signing identity.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tftp-release-msi-logs
+          path: ${{ runner.temp }}/tftp-msi-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   publish:
     timeout-minutes: 10
