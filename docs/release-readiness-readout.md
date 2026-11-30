@@ -153,13 +153,15 @@ After: [ ] release has exactly the five assets; [ ] `sha256sum --check SHA256SUM
 ## 5. TFTP release checklist (`tftp-v<version>`)
 
 Workflow: `.github/workflows/release-tftp.yml`. `tftp/VERSION` on main is 0.3.0. No TFTP release
-exists. **Do not release until tools#22 is merged and shows a passing Windows run.** tools#22
-(`fix(tftp): pin firewall custom actions after costing in the MSI sequence`, still an open draft
-when this was written) explains and fixes the intermittent MSI lifecycle failure: Windows
+exists. tools#22 is merged (`5a83534`): it fixes the intermittent MSI lifecycle failure, Windows
 Installer error 2732 ("Directory Manager not initialized") and removal error 1603, caused by
 wixl sometimes placing the `FirewallRestore` and `FirewallRemove` actions before CostInitialize
-in `InstallExecuteSequence`. A release run would build, sign and test an MSI whose sequence is
-nondeterministic until that lands.
+in `InstallExecuteSequence`. `tftp/installer/build-msi.sh` now pins the sequence
+(`installer/sequence.py`), `tftp/ci/sequence_test.py` checks it, and `test-windows.ps1` refuses a
+mis-sequenced package before installing it. The `TFTP` workflow's Windows lifecycle job has passed
+on `main` since. A package built the release way from 0.3.0 on November 30, 2026 placed the
+firewall actions at 3201/3202 (before RemoveFiles 3500) and 4001 to 4003 (between InstallFiles
+4000 and InstallFinalize 6600).
 
 Expected assets (`<v>` = `tftp/VERSION`):
 
@@ -171,11 +173,8 @@ Expected assets (`<v>` = `tftp/VERSION`):
 
 Before dispatch:
 
-- [ ] tools#22 is merged, its Windows run showed the firewall actions above 1000 in both package
-      listings, a full install, repair, upgrade, refused downgrade and uninstall pass, and no
-      2732 in the final uninstall log. Re-run CI on `main` after the merge and expect the same.
-- [ ] Decide whether `tftp/VERSION` must be bumped so the release contains the fix (the
-      version-already-released check only stops a repeat tag).
+- [x] tools#22 is merged and the `TFTP` Windows lifecycle job passes on `main`. No TFTP version
+      was ever released, so 0.3.0 already contains the fix; a bump is the owner's choice only.
 - [ ] Latest `CI` and `TFTP` runs on the exact `main` commit are green.
 - [ ] `tftp/VERSION` is `X.Y.Z` within MSI limits and `tftp-v<v>` does not exist.
 - [ ] `docs/updates.md` still lists `ZTG-TFTP-<X.Y.Z>-x64.msi`; update sync check is clean.
