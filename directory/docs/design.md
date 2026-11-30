@@ -355,6 +355,35 @@ and email patterns, license and mailbox settings. Steps (runbook 3.2 has the det
 7. Cloud-only steps from the template (cloud groups, Teams, shared mailbox access).
 8. Record, and a starter sheet for the manager without the password.
 
+### 8.2a Onboarding as a job (D4)
+
+Decisions for D4 (November 30, 2026):
+
+- Onboarding runs as a job in the console, as the signed-in technician, on the server installation or a
+  workstation: the AD steps through the plan and apply engines, the Exchange step through the on-premises Exchange
+  tools, the sync step through the configured sync method, and the cloud steps through Microsoft Graph with
+  delegated permissions, so Entra applies the technician's own roles (6.2a, Q22). Scheduled and approved
+  onboarding moves to the service in D6.
+- The whole job is shown as one plan before anything runs: every step, its system and its identity. Each step is
+  verified after it runs and recorded with the job, the plan hash, the technician and the DC or tenant.
+- Waiting for the cloud user is polled (default every 15 seconds for up to 10 minutes). If the user has not
+  appeared by then, the job stops at that step with the remaining steps listed and a **Continue** action that
+  re-checks and runs only what is still to do; cloud steps are idempotent (a license or membership already present
+  is not an error).
+- Hybrid-ready checks before the plan (runbook R12): the UPN suffix is a verified domain in the tenant, the
+  template OU is inside the sync scope (read from the sync configuration where possible, otherwise from a list in
+  the settings), no cloud-only account already holds the UPN or an address (it would soft match), and the
+  template's licenses have free units.
+- Exchange (runbook 4.3): the mailbox model is detected from the AD configuration partition. Model A (cloud only)
+  needs no on-premises step; models B and C run `Enable-RemoteMailbox` through a fixed script and PowerShell
+  remoting as the signed-in AD account (to an Exchange server for B, to the host with the management tools for C),
+  parameters as JSON on standard input.
+- Delegated permissions added for onboarding, requested only when onboarding is switched on:
+  `LicenseAssignment.ReadWrite.All` (licenses), `GroupMember.ReadWrite.All` (cloud groups) and `User.ReadWrite.All`
+  (usage location on the cloud user when AD does not supply it); the technician also needs a role that allows
+  them, for example License Administrator and Groups Administrator, or User Administrator.
+- Shared mailbox access for starters needs the Exchange Online module and arrives with D5's mailbox steps.
+
 ### 8.3 Offboarding
 
 Form: the user, leaving time (now or scheduled), who receives mailbox access, forwarding, out-of-office text,
