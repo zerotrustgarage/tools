@@ -138,6 +138,11 @@ jobs:
           node scripts/signing/sign.mjs verify "dist/ZTG-Scanner-$VERSION-x64.msi"
           scanner/installer/portable.sh .release "dist/ZTG-Scanner-$VERSION-x64-portable.zip"
           cp .release/scanner.cdx.json .release/THIRD-PARTY-NOTICES.txt dist/
+          # Exactly this set ships; the update checker needs the MSI under this name next to
+          # SHA256SUMS.txt (docs/updates.md), and nothing unexpected may ride along.
+          expected=$(printf '%s\n' "ZTG-Scanner-$VERSION-x64.msi" "ZTG-Scanner-$VERSION-x64-portable.zip" \
+            scanner.cdx.json THIRD-PARTY-NOTICES.txt | LC_ALL=C sort)
+          [ "$(ls -A dist | LC_ALL=C sort)" = "$expected" ] || { echo 'Unexpected download set:'; ls -A dist; exit 1; }
           (cd dist && sha256sum * > SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
