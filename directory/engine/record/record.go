@@ -33,6 +33,9 @@ const (
 	// KindSync records a Sync now: the technician, the DC, the object and
 	// the result (design 7).
 	KindSync = "sync"
+	// KindJob records one step of a workflow job (onboarding, D4): its start
+	// and its outcome, with the system it ran on (design 8.2a).
+	KindJob = "job"
 )
 
 // Entry is one line of the record.
@@ -56,6 +59,7 @@ type Entry struct {
 	Technician string    `json:"technician,omitempty"`
 	Actor      string    `json:"actor,omitempty"`
 	DC         string    `json:"dc,omitempty"`
+	System     string    `json:"system,omitempty"` // where a job step ran (KindJob)
 	Method     string    `json:"method,omitempty"`
 	Device     string    `json:"device,omitempty"`
 	Ticket     string    `json:"ticket,omitempty"`

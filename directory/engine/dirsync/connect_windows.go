@@ -66,6 +66,11 @@ func powerShellArgs(script string) []string {
 		"-EncodedCommand", EncodeCommand(script)}
 }
 
+// PowerShellArgs returns the arguments Run passes after the program name, so
+// packages that reuse PowerShellRunner can test that only their fixed script
+// is on the command line.
+func PowerShellArgs(script string) []string { return powerShellArgs(script) }
+
 // command builds the process for script; input is attached by Run.
 func (p PowerShellRunner) command(ctx context.Context, script string) (*exec.Cmd, error) {
 	path, err := powerShellPath()
