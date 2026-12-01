@@ -8,6 +8,7 @@ import (
 
 	"github.com/zerotrustgarage/tools/directory/engine/dirsync"
 	"github.com/zerotrustgarage/tools/directory/engine/mirror"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 	"github.com/zerotrustgarage/tools/directory/engine/record"
 	"github.com/zerotrustgarage/tools/directory/engine/template"
 	"github.com/zerotrustgarage/tools/directory/internal/update"
@@ -74,3 +75,21 @@ func (a *API) CloudSignOut() CloudStatus               { return a.s.CloudSignOut
 func (a *API) Mirror(dn string) (mirror.View, error)   { return a.s.Mirror(dn) }
 func (a *API) SyncHealth() (dirsync.Health, error)     { return a.s.SyncHealth() }
 func (a *API) SyncNow(dn string) (SyncResponse, error) { return a.s.SyncNow(dn) }
+
+// Onboarding (onboarding.go, design 8.2a). Start returns at once; the window
+// polls Job until the job is no longer running.
+func (a *API) OnboardingChecks(name string, form map[string]string) (onboarding.CheckReport, error) {
+	return a.s.OnboardingChecks(name, form)
+}
+func (a *API) OnboardingPlan(name string, form map[string]string, ticket string) (OnboardingPlanView, error) {
+	return a.s.OnboardingPlan(name, form, ticket)
+}
+func (a *API) StartOnboarding(planID, hash string, confirmTier0 bool) (JobView, error) {
+	return a.s.StartOnboarding(planID, hash, confirmTier0)
+}
+func (a *API) Job(id string) (JobView, error)         { return a.s.Job(id) }
+func (a *API) ContinueJob(id string) (JobView, error) { return a.s.ContinueJob(id) }
+func (a *API) Jobs() []JobView                        { return a.s.Jobs() }
+func (a *API) StarterSheet(jobID string) (onboarding.StarterSheet, error) {
+	return a.s.StarterSheet(jobID)
+}

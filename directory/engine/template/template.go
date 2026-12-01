@@ -58,6 +58,9 @@ type Template struct {
 	Enable     bool              `json:"enable"`
 	// MustChangePassword defaults to true when omitted.
 	MustChangePassword *bool `json:"mustChangePassword,omitempty"`
+	// Cloud is the Microsoft 365 side of a user template (onboarding, design
+	// 8.2a); nil for templates written before D4.
+	Cloud *Cloud `json:"cloud,omitempty"`
 	// File is the path the template was loaded from.
 	File string `json:"-"`
 }
@@ -172,6 +175,14 @@ func (t Template) Validate() error {
 			return fmt.Errorf("attribute %s cannot be set by a template", k)
 		}
 	}
+	if t.Cloud != nil {
+		if t.class() != "user" {
+			return errors.New("only user templates have a cloud section")
+		}
+		if err := t.Cloud.Validate(); err != nil {
+			return fmt.Errorf("cloud: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -211,6 +222,9 @@ type Preview struct {
 	// remain. Notes explain adjustments such as collision numbering.
 	Problems []string `json:"problems,omitempty"`
 	Notes    []string `json:"notes,omitempty"`
+	// Cloud is the template's Microsoft 365 side with the usage location
+	// resolved (CloudFor).
+	Cloud *Cloud `json:"cloud,omitempty"`
 }
 
 // Lookup finds existing objects for collision checks.
@@ -352,6 +366,7 @@ func Build(ctx context.Context, l Lookup, t Template, f Form) (Preview, error) {
 	for _, k := range keys {
 		p.Attributes = append(p.Attributes, ad.Attribute{Name: k, Values: attrs[k]})
 	}
+	p.Cloud = t.CloudFor(p)
 	return p, nil
 }
 

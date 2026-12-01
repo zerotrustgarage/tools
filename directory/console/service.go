@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 	"github.com/zerotrustgarage/tools/directory/engine/plan"
 	"github.com/zerotrustgarage/tools/directory/engine/record"
 	"github.com/zerotrustgarage/tools/directory/engine/template"
+	"github.com/zerotrustgarage/tools/directory/engine/workflow"
 )
 
 // Status is the session as the console shows it.
@@ -67,6 +69,10 @@ type Config struct {
 	TemplatesDir string // default DataDir/templates
 	Device       string // default the host name
 	Version      string
+	// Onboarding timings (zero: 15 seconds between checks for the cloud
+	// user, for up to 10 minutes) and the job clock; tests change them.
+	Onboarding onboarding.Options
+	JobClock   workflow.Clock
 }
 
 // Service is bound to the window. Every exported method is safe to call from
@@ -78,6 +84,10 @@ type Service struct {
 	log       *record.Log
 	plans     map[string]plan.Plan
 	planOrder []string
+	// Onboarding (onboarding.go): reviewed job plans and the job runner.
+	jobs       *workflow.Runner
+	starts     map[string]onboarding.OnboardingPlan
+	startOrder []string
 }
 
 // New opens the change record and prepares the template folder.
@@ -101,7 +111,8 @@ func New(b Backend, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open change records: %w", err)
 	}
-	return &Service{b: b, cfg: cfg, log: l, plans: map[string]plan.Plan{}}, nil
+	return &Service{b: b, cfg: cfg, log: l, plans: map[string]plan.Plan{}, starts: map[string]onboarding.OnboardingPlan{},
+		jobs: workflow.NewRunner(workflow.Options{Log: l, Clock: cfg.JobClock, MaxJobs: 20})}, nil
 }
 
 // SeedTemplates writes ts to the template folder when it has no templates.
@@ -186,7 +197,9 @@ func (s *Service) SignOut() Status {
 	s.backend().SignOut() // also ends the Microsoft 365 sign-in
 	s.mu.Lock()
 	s.plans, s.planOrder = map[string]plan.Plan{}, nil
+	s.starts, s.startOrder = map[string]onboarding.OnboardingPlan{}, nil
 	s.mu.Unlock()
+	s.jobs.Reset() // running jobs stop; one-time passwords are forgotten
 	return s.Status()
 }
 

@@ -32,6 +32,7 @@ type FakeClient struct {
 	FailOn  func(op, dn string) error
 	Ops     []string
 	Account string
+	nextRID int
 	DCName  string
 	Now     func() time.Time
 	// ConfigNC is the configurationNamingContext the fake's rootDSE reports

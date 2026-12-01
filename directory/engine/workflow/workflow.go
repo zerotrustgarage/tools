@@ -56,12 +56,12 @@ const (
 
 // Step is one step of a job as the console shows it.
 type Step struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	System   string `json:"system"`
-	Identity string `json:"identity,omitempty"` // the account the step runs as
-	Target   string `json:"target,omitempty"`   // the object it acts on
-	State    StepState
+	ID       string     `json:"id"`
+	Title    string     `json:"title"`
+	System   string     `json:"system"`
+	Identity string     `json:"identity,omitempty"` // the account the step runs as
+	Target   string     `json:"target,omitempty"`   // the object it acts on
+	State    StepState  `json:"state"`
 	Detail   string     `json:"detail,omitempty"`
 	Error    string     `json:"error,omitempty"`
 	Started  *time.Time `json:"started,omitempty"`
@@ -116,7 +116,8 @@ type Outcome struct {
 	Output any
 	// Secret is a one-time value for the technician (a temporary password).
 	// It is held in memory until TakeSecret returns it once, and never
-	// recorded or put in a snapshot.
+	// recorded or put in a snapshot. It is kept even when the step also
+	// returns an error, so a password set before a later failure is not lost.
 	Secret string
 	// Retry and Wait apply to StepWaiting: check again every Retry until
 	// Wait has passed since the step first waited. Wait zero stops at once.
@@ -457,6 +458,9 @@ func (r *Runner) run(ctx context.Context, jb *job, from int) {
 		out, err := r.attempts(ctx, jb, i, def)
 
 		r.mu.Lock()
+		if out.Secret != "" {
+			jb.secret = out.Secret // also when the step failed after setting it
+		}
 		if err != nil {
 			msg := err.Error()
 			if ctx.Err() != nil && jb.stopped {
@@ -467,9 +471,6 @@ func (r *Runner) run(ctx context.Context, jb *job, from int) {
 			r.endLocked(jb, JobFailed, stepError(def, msg))
 			r.mu.Unlock()
 			return
-		}
-		if out.Secret != "" {
-			jb.secret = out.Secret
 		}
 		if out.Output != nil {
 			jb.j.Steps[i].Output = out.Output

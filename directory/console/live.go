@@ -9,7 +9,9 @@ import (
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
 	"github.com/zerotrustgarage/tools/directory/engine/auth"
 	"github.com/zerotrustgarage/tools/directory/engine/dirsync"
+	"github.com/zerotrustgarage/tools/directory/engine/exonprem"
 	"github.com/zerotrustgarage/tools/directory/engine/m365"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 )
 
 // LiveBackend signs in to the customer's domain through engine/auth: the DC
@@ -117,6 +119,7 @@ func (l *LiveBackend) CloudStatus() CloudStatus {
 			cs.Cloud = string(m365.CloudCommercial)
 		}
 	}
+	cs.Onboarding = c.M365 != nil && c.M365.Onboarding
 	cs.SyncReady = (c.Sync.Kind == dirsync.KindConnect && l.cwiring.SyncRunner != nil) ||
 		(c.Sync.Kind == dirsync.KindCloud && l.tenant != nil && l.cloudSync != nil)
 	switch {
@@ -352,3 +355,73 @@ func domainPart(dn string) string {
 
 var _ Backend = (*LiveBackend)(nil)
 var _ Backend = (*DemoBackend)(nil)
+
+// CloudWriter returns the signed-in Graph client for onboarding writes. It
+// needs onboarding switched on in the Microsoft 365 settings, so the write
+// permissions were requested at sign-in.
+func (l *LiveBackend) CloudWriter() (m365.Writer, error) {
+	l.mu.Lock()
+	settings := l.cloud.M365
+	l.mu.Unlock()
+	switch {
+	case settings == nil:
+		return nil, errors.New("Microsoft 365 is not set up for this console: add the tenant and app registration in the setup")
+	case !settings.Onboarding:
+		return nil, errors.New("onboarding is not switched on in the Microsoft 365 settings: switch it on in the setup, then sign in to Microsoft 365 again so the license and group permissions are requested")
+	}
+	t, err := l.Tenant()
+	if errors.Is(err, m365.ErrNotSignedIn) {
+		return nil, errors.New("sign in to Microsoft 365: the cloud steps run as your Microsoft 365 account")
+	}
+	if err != nil {
+		return nil, err
+	}
+	w, ok := t.(m365.Writer)
+	if !ok {
+		return nil, errors.New("this Microsoft 365 connection cannot make onboarding changes")
+	}
+	return w, nil
+}
+
+// Mailboxer returns the Exchange step for the mailbox model in the settings:
+// nothing to run for cloud-only, Enable-RemoteMailbox through PowerShell
+// remoting as the signed-in AD account for the hybrid models.
+func (l *LiveBackend) Mailboxer() (exonprem.Mailboxer, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := l.adSessionLocked()
+	if err != nil {
+		return nil, err
+	}
+	e := l.cloud.Exchange
+	if e == nil || e.Model == exonprem.ModelUnknown {
+		return nil, errors.New("Exchange step not configured: choose the mailbox model in the setup (cloud-only, hybrid with an Exchange server, or hybrid with the management tools)")
+	}
+	det := exonprem.Detection{Model: e.Model, Note: "Mailbox model from the settings."}
+	if e.Model == exonprem.ModelCloudOnly {
+		return cloudOnlyMailboxer{det}, nil
+	}
+	m := exonprem.New(det, e.Server, l.cwiring.SyncRunner, sess)
+	if r, ok := m.(*exonprem.Remote); ok {
+		r.DomainController = sess.DC() // where the job created the user
+	}
+	return m, nil
+}
+
+// SyncScope returns the in-scope OUs from the settings.
+func (l *LiveBackend) SyncScope() onboarding.SyncScope {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.cloud.Sync.Scope) == 0 {
+		return nil
+	}
+	return onboarding.ScopeList(append([]string(nil), l.cloud.Sync.Scope...))
+}
+
+// cloudOnlyMailboxer is model A: there is no on-premises mailbox step.
+type cloudOnlyMailboxer struct{ det exonprem.Detection }
+
+func (c cloudOnlyMailboxer) Detection() exonprem.Detection { return c.det }
+func (cloudOnlyMailboxer) EnableRemoteMailbox(context.Context, string, string) (exonprem.Result, error) {
+	return exonprem.Result{}, exonprem.ErrNotHybrid
+}

@@ -2,6 +2,8 @@ package ad
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -97,6 +99,17 @@ func (f *FakeClient) Add(ctx context.Context, dn string, attrs []Attribute) erro
 	}
 	if _, ok := obj.Attributes["cn"]; !ok {
 		obj.Attributes["cn"] = []string{rdnValue(dn)}
+	}
+	// AD assigns every new object an objectGUID, and security principals an
+	// objectSid. Deterministic values keep tests and demo runs repeatable.
+	if obj.First("objectguid") == "" {
+		sum := sha256.Sum256([]byte(lowerASCII(dn)))
+		h := hex.EncodeToString(sum[:16])
+		obj.Attributes["objectguid"] = []string{h[0:8] + "-" + h[8:12] + "-4" + h[13:16] + "-8" + h[17:20] + "-" + h[20:32]}
+	}
+	if obj.First("objectsid") == "" && (class == "user" || class == "inetorgperson" || class == "group" || class == "computer") {
+		f.nextRID++
+		obj.Attributes["objectsid"] = []string{fmt.Sprintf("S-1-5-21-1004336348-1177238915-682003330-%d", 5000+f.nextRID)}
 	}
 	now := f.now()
 	obj.Attributes["whencreated"] = []string{generalizedTime(now)}
