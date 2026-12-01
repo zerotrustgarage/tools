@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -21,6 +22,7 @@ import (
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
 	"github.com/zerotrustgarage/tools/directory/engine/auth"
 	"github.com/zerotrustgarage/tools/directory/engine/demo"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 )
 
 //go:embed all:frontend
@@ -51,7 +53,12 @@ func build(demoMode bool, settingsPath string) (*console.API, string, error) {
 	}
 	if demoMode {
 		// Demo records and templates stay apart from the live evidence.
-		svc, err := console.New(console.NewDemoBackend(), console.Config{DataDir: filepath.Join(dir, "demo"), Version: version})
+		// A new user reaches the demo tenant a few seconds after Sync now, as a
+		// real cycle takes a while, so onboarding visibly waits for it.
+		b := console.NewDemoBackend()
+		b.SetSyncLatency(5 * time.Second)
+		svc, err := console.New(b, console.Config{DataDir: filepath.Join(dir, "demo"), Version: version,
+			Onboarding: onboarding.Options{Poll: 2 * time.Second}})
 		if err != nil {
 			return nil, "", err
 		}

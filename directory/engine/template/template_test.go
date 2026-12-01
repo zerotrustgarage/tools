@@ -176,3 +176,23 @@ func TestDemoTemplatesHaveValidCloudSections(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyAddressTypeKept(t *testing.T) {
+	d := demo.NewDirectory()
+	tp := finance(t)
+	tp.ProxyAddresses = []string{"SMTP:{mail}", "smtp:{givenName}.{sn}@contosolabs.mail.example", "X500:/o=Contoso/cn={sn}"}
+	p, err := template.Build(ctx, d, tp, template.Form{"givenName": "Zoë", "sn": "Lind", "title": "Analyst", "employeeID": "E2004"})
+	if err != nil || len(p.Problems) > 0 {
+		t.Fatalf("%v %v", err, p.Problems)
+	}
+	var got []string
+	for _, a := range p.Attributes {
+		if a.Name == "proxyAddresses" {
+			got = a.Values
+		}
+	}
+	want := []string{"SMTP:zoe.lind@contoso-labs.example", "smtp:zoe.lind@contosolabs.mail.example", "X500:/o=Contoso/cn=Lind"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("proxyAddresses = %q, want %q", got, want)
+	}
+}

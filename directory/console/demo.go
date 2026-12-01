@@ -204,7 +204,18 @@ func (d *DemoBackend) Syncer() (dirsync.Syncer, error) {
 	if err := adSessionError(d.Status()); err != nil {
 		return nil, err
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	return d.syncer, nil
+}
+
+// SetSyncLatency makes a new user appear in the demo tenant latency after
+// Sync now, as a real sync cycle takes a while, so the desktop demo shows
+// onboarding waiting for the cloud user. Zero (the default) exports at once.
+func (d *DemoBackend) SetSyncLatency(latency time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.syncer = demo.NewSyncerWithLatency(d.dir, d.tenant, latency)
 }
 
 // CloudWriter is the demo tenant: onboarding is on in demo mode.

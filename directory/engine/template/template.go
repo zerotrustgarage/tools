@@ -341,11 +341,16 @@ func Build(ctx context.Context, l Lookup, t Template, f Form) (Preview, error) {
 		set("mail", p.Mail)
 		var proxies []string
 		for _, pp := range t.ProxyAddresses {
-			v := strings.ReplaceAll(pp, "{mail}", p.Mail)
-			v = expand(v, f, "", true)
-			if strings.HasPrefix(v, "smtp:") && strings.HasPrefix(pp, "SMTP:") {
-				v = "SMTP:" + v[5:]
+			// The address type (SMTP: primary, smtp: alias, X500: and so on) is
+			// kept as written: expanding it as an identifier would drop the colon.
+			prefix, rest := "", pp
+			if i := strings.IndexByte(pp, ':'); i > 0 && !strings.ContainsAny(pp[:i], "{}") {
+				prefix, rest = pp[:i+1], pp[i+1:]
 			}
+			// Email-style addresses are folded like account names; other types
+			// (X500: and the like) keep their characters.
+			ident := prefix == "" || strings.EqualFold(prefix, "smtp:") || strings.EqualFold(prefix, "sip:")
+			v := prefix + expand(strings.ReplaceAll(rest, "{mail}", p.Mail), f, "", ident)
 			proxies = append(proxies, v)
 		}
 		set("proxyAddresses", proxies...)

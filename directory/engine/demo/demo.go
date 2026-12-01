@@ -15,8 +15,11 @@ import (
 // Base is the demo domain's naming context.
 const Base = "DC=lab,DC=example"
 
-// Now is the fixed time the demo directory is built around.
-var Now = time.Date(2026, 11, 23, 15, 0, 0, 0, time.UTC)
+// Now is the time the demo directory is built around.
+// It is the moment the process started (to the minute), so the demo's
+// relative times ("last sync 8 hours ago", "created 3 days ago") stay true
+// however long after a build the demo is run.
+var Now = time.Now().UTC().Truncate(time.Minute)
 
 type person struct {
 	given, sur, title, dept, office, ou, phone string

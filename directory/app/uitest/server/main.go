@@ -27,13 +27,18 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/zerotrustgarage/tools/directory/console"
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
 	"github.com/zerotrustgarage/tools/directory/engine/demo"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 )
 
 const shimPath = "/uitest-bindings.js"
+
+// demoSyncLatency matches the desktop demo (main_windows.go).
+const demoSyncLatency = 5 * time.Second
 
 func main() {
 	frontend := flag.String("frontend", "frontend", "folder with the desktop frontend")
@@ -44,7 +49,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(data)
-	var backend console.Backend = console.NewDemoBackend()
+	demoBackend := console.NewDemoBackend()
+	// As in the desktop demo: a new user reaches the tenant a few seconds after
+	// Sync now, so onboarding visibly waits for the cloud user.
+	demoBackend.SetSyncLatency(demoSyncLatency)
+	var backend console.Backend = demoBackend
 	var wiring *console.LiveWiring
 	if *setup {
 		backend = console.SetupBackend{}
@@ -57,7 +66,8 @@ func main() {
 			return dir, nil
 		}}
 	}
-	svc, err := console.New(backend, console.Config{DataDir: data, Device: "uitest", Version: "0.0.0-uitest"})
+	svc, err := console.New(backend, console.Config{DataDir: data, Device: "uitest", Version: "0.0.0-uitest",
+		Onboarding: onboarding.Options{Poll: 2 * time.Second}})
 	if err != nil {
 		log.Fatal(err)
 	}

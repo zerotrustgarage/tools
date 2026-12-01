@@ -311,3 +311,44 @@ func fmtChecks(r onboarding.CheckReport) string {
 	}
 	return strings.Join(s, " | ")
 }
+
+// With the demo's sync latency the new user arrives a moment after Sync now,
+// so the job waits for it (as the desktop demo shows) and then finishes.
+func TestDemoSyncLatencyWaitsForTheCloudUser(t *testing.T) {
+	b := NewDemoBackend()
+	b.SetSyncLatency(300 * time.Millisecond)
+	s, err := New(b, Config{DataDir: t.TempDir(), Device: "test-ws", Onboarding: onboarding.Options{Poll: 100 * time.Millisecond, Wait: 5 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SeedTemplates(demo.Templates())
+	a := NewAPI(s, nil)
+	s.SignIn(SignInRequest{User: "ztg.tech", Password: DemoPassword})
+	pv, err := a.OnboardingPlan("Sales staff", starter, "T-3")
+	if err != nil || pv.Blocked {
+		t.Fatalf("plan: %+v %v", pv.Checks, err)
+	}
+	jv, err := a.StartOnboarding(pv.ID, pv.Hash, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waited := false
+	end := time.Now().Add(5 * time.Second)
+	for time.Now().Before(end) {
+		v, err := a.Job(jv.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range v.Steps {
+			waited = waited || (st.ID == "wait" && st.State == "waiting" && st.NextCheck != "")
+		}
+		if !v.Running {
+			if v.State != "done" || !waited {
+				t.Fatalf("job %s (waited %v): %s %s", v.State, waited, jobStates(v), v.Error)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the job did not finish")
+}

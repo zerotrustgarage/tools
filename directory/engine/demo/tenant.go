@@ -290,6 +290,14 @@ func copyAttributes(o ad.Object, managerUPN string, u *m365.User) {
 // time to the directory's clock, so differences clear; an address that is
 // in a provisioning conflict stays out, as Entra does.
 func NewSyncer(dir *ad.FakeClient, tenant *m365.FakeTenant) *dirsync.Fake {
+	return NewSyncerWithLatency(dir, tenant, 0)
+}
+
+// NewSyncerWithLatency is NewSyncer where a new AD user in the sync scope
+// appears in the tenant latency after Sync now instead of at once, as a real
+// export takes a while; the console's demo mode uses it so onboarding visibly
+// waits for the cloud user. Existing users still update at once.
+func NewSyncerWithLatency(dir *ad.FakeClient, tenant *m365.FakeTenant, latency time.Duration) *dirsync.Fake {
 	clock := func() time.Time {
 		if dir.Now != nil {
 			return dir.Now().UTC()
@@ -329,7 +337,12 @@ func NewSyncer(dir *ad.FakeClient, tenant *m365.FakeTenant) *dirsync.Fake {
 			}
 		}
 		if u == nil {
-			return export(ctx, tenant, obj, id, mgr, clock(), int(created.Add(1)))
+			n := int(created.Add(1))
+			if latency > 0 {
+				time.AfterFunc(latency, func() { _ = export(context.Background(), tenant, obj, id, mgr, clock(), n) })
+				return nil
+			}
+			return export(ctx, tenant, obj, id, mgr, clock(), n)
 		}
 		copyAttributes(obj, mgr, u)
 		for _, e := range u.ProvisioningErrors {

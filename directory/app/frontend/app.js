@@ -10,6 +10,8 @@ import { reviewPlan } from './plan.js';
 import { showNew, showBin, showRecords } from './pages.js';
 import { refreshCloud, connect, disconnect, cloudFacts, showSync, resetCloud } from './cloud.js';
 import { cloudChanged } from './object.js';
+import { showJobs, leaveJobs, resetJobs } from './onboard.js';
+import { newStarter } from './pages.js';
 
 // ---- Theme ------------------------------------------------------------------------
 
@@ -57,6 +59,7 @@ function applyStatus(st) {
     shellReady = false;
     closeObject();
     resetCloud();
+    resetJobs();
     $('#lock').hidden = true;
     return showSignIn(st);
   }
@@ -95,6 +98,8 @@ function syncSetup() {
   $('#s-none').hidden = mfa !== '';
   $('#s-ntlm-warn').hidden = !$('#s-ntlm').checked;
   $('#setup-btn').disabled = mfa === '' && !$('#s-pwonly').checked;
+  const mb = $('#s-mailbox').value;
+  $('#s-exchange-box').hidden = mb !== 'hybrid-server' && mb !== 'hybrid-tools';
   const sk = $('#s-synckind').value;
   $('#s-syncserver-box').hidden = sk !== 'connect';
   $('#s-sync-help').textContent = sk === 'connect'
@@ -103,7 +108,7 @@ function syncSetup() {
       ? 'Sync now provisions the user on demand. This adds Application.Read.All, Synchronization.Read.All and Synchronization.ReadWrite.All, and the technician needs the Hybrid Identity Administrator role.'
       : 'Without a sync method the Microsoft 365 pane still compares each user, but Sync now is off.';
 }
-for (const el of $$('#setup-form input, #setup-form select')) el.addEventListener('change', () => { $('#setup-err').hidden = true; syncSetup(); });
+for (const el of $$('#setup-form input, #setup-form select, #setup-form textarea')) el.addEventListener('change', () => { $('#setup-err').hidden = true; syncSetup(); });
 
 $('#setup-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -121,6 +126,8 @@ $('#setup-form').addEventListener('submit', async (e) => {
       idleLockMinutes: Number($('#s-idle').value) || 15, notice: $('#s-notice').value,
       tenantId: $('#s-tenant').value.trim(), clientId: $('#s-client').value.trim(), cloud: $('#s-cloud').value,
       syncKind: $('#s-synckind').value, syncServer: $('#s-synckind').value === 'connect' ? $('#s-syncserver').value.trim() : '',
+      onboarding: $('#s-onboarding').checked, syncScope: $('#s-syncscope').value.split('\n').map((l) => l.trim()).filter(Boolean),
+      mailboxModel: $('#s-mailbox').value, exchangeServer: $('#s-exchange-box').hidden ? '' : $('#s-exchange').value.trim(),
     });
     $('#s-radius-secret').value = '';
     applyStatus(st);
@@ -290,14 +297,16 @@ $('#lock-signout').addEventListener('click', async () => {
 // ---- Pages ----------------------------------------------------------------------------------
 
 let page = 'results';
-function setPage(p) {
+function setPage(p, arg) {
+  if (page === 'jobs') leaveJobs();
   page = p;
-  for (const id of ['results', 'new', 'bin', 'records', 'sync']) $('#page-' + id).hidden = id !== p;
+  for (const id of ['results', 'new', 'bin', 'records', 'sync', 'jobs']) $('#page-' + id).hidden = id !== p;
   markNav();
   if (p === 'new') showNew();
   if (p === 'bin') showBin();
   if (p === 'records') showRecords();
   if (p === 'sync') showSync();
+  if (p === 'jobs') showJobs(arg);
 }
 // The other pages use the full width, so the object panel closes.
 for (const b of $$('#nav-main [data-page]')) b.addEventListener('click', () => { closeObject(); setPage(b.dataset.page); });
@@ -750,7 +759,8 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-Object.assign(nav, { openObject, browse, refreshAfterApply, setPage, pendingChanged, reload, markOpen, goHome,
+Object.assign(nav, { openObject, browse, refreshAfterApply, setPage, pendingChanged, reload, markOpen, goHome, newStarter,
+  openJob: (id) => { closeObject(); setPage('jobs', id); },
   cloudChanged: () => { cloudChanged(); if (state.status) fillTop(state.status); if (page === 'sync') showSync(); } });
 
 // ---- Start ------------------------------------------------------------------------------------------
