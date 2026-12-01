@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
 	"github.com/zerotrustgarage/tools/directory/engine/dirsync"
+	"github.com/zerotrustgarage/tools/directory/engine/exonprem"
 	"github.com/zerotrustgarage/tools/directory/engine/m365"
 )
 
@@ -35,6 +37,56 @@ var LastSync = Now.Add(-25 * time.Minute)
 // e3 is Microsoft 365 E3's documented SKU (subscribedSkus skuPartNumber SPE_E3).
 var e3 = m365.License{SkuID: "05e9a617-0261-4cee-bb44-138d3ef5d965", SkuPartNumber: "SPE_E3"}
 
+// Demo SKUs (IDs and plan names from Microsoft's licensing service plan
+// reference). E3 has a few free units; Visio Plan 2 is exhausted, so a
+// template that needs it is blocked by the onboarding check.
+const (
+	SkuPowerBIPro = "f8a1db68-be16-40ed-86d5-cb42ce701560"
+	SkuVisio      = "c5928f49-12ba-48f7-ada3-0d743a3601d5"
+	// E3Free is the number of unassigned E3 licenses in a new demo tenant.
+	E3Free = 4
+)
+
+// Demo cloud-only groups (the catalogue FindGroups and GroupByID search).
+const (
+	GroupFinanceReporting = "c10d6000-0000-4000-8000-000000000001"
+	GroupPlant2           = "c10d6000-0000-4000-8000-000000000002"
+	GroupSalesPipeline    = "c10d6000-0000-4000-8000-000000000003"
+	GroupAllCompany       = "c10d6000-0000-4000-8000-000000000004"
+	GroupHelpdeskAdmins   = "c10d6000-0000-4000-8000-000000000005"
+	GroupDesignReviews    = "c10d6000-0000-4000-8000-000000000006"
+)
+
+// RemoteRoutingDomain is the demo tenant's mail routing domain for hybrid
+// remote mailboxes.
+const RemoteRoutingDomain = "contosolabs.mail.onmicrosoft.com"
+
+func cloudGroups() map[string]m365.Group {
+	return map[string]m365.Group{
+		GroupFinanceReporting: {ID: GroupFinanceReporting, DisplayName: "Finance Reporting", SecurityEnabled: true, Kind: "cloud"},
+		GroupPlant2: {ID: GroupPlant2, DisplayName: "Plant 2 Engineering", Mail: "plant2@contoso-labs.example", MailEnabled: true,
+			Kind: "microsoft365"},
+		GroupSalesPipeline: {ID: GroupSalesPipeline, DisplayName: "Sales Pipeline Readers", SecurityEnabled: true, Kind: "cloud"},
+		GroupAllCompany: {ID: GroupAllCompany, DisplayName: "Contoso Labs (all company)", Mail: "allcompany@contoso-labs.example",
+			MailEnabled: true, Kind: "microsoft365"},
+		GroupHelpdeskAdmins: {ID: GroupHelpdeskAdmins, DisplayName: "Helpdesk Administrators (role-assignable)", SecurityEnabled: true, Kind: "role"},
+		GroupDesignReviews:  {ID: GroupDesignReviews, DisplayName: "Design Reviews", SecurityEnabled: true, Kind: "cloud"},
+	}
+}
+
+// SyncScope is the demo's sync scope: the Staff and Leavers OUs. The Admins
+// OU (the Tier 0 admin and the demo technician) is outside it.
+func SyncScope() []string {
+	return []string{"OU=Staff,OU=Contoso Labs," + Base, "OU=Leavers,OU=Contoso Labs," + Base}
+}
+
+// NewMailboxer is the demo's on-premises Exchange: an Exchange organization
+// without servers, managed with the Exchange management tools (model C).
+func NewMailboxer() *exonprem.Fake {
+	return &exonprem.Fake{D: exonprem.Detection{Model: exonprem.ModelHybridTools, Organization: "Contoso Labs",
+		Note: "Demo: an Exchange organization with no servers left; the Exchange management tools on srv-file01 run Enable-RemoteMailbox."}}
+}
+
 func cloudID(n int) string { return fmt.Sprintf("c10d0000-0000-4000-8000-%012d", n) }
 
 func ptr[T any](v T) *T { return &v }
@@ -48,6 +100,10 @@ func NewTenant(dir *ad.FakeClient) *m365.FakeTenant {
 	t := m365.NewFakeTenant(CloudAccount)
 	t.Org = m365.Organization{ID: "c10d0000-0000-4000-8000-000000000000", DisplayName: "Contoso Labs", OnPremisesSyncEnabled: true,
 		OnPremisesLastSyncDateTime: ptr(LastSync), VerifiedDomains: []string{"contoso-labs.example"}}
+	cg := cloudGroups()
+	for _, id := range []string{GroupFinanceReporting, GroupPlant2, GroupSalesPipeline, GroupAllCompany, GroupHelpdeskAdmins, GroupDesignReviews} {
+		t.CloudGroups = append(t.CloudGroups, cg[id])
+	}
 	res, _ := dir.Search(ctx, ad.SearchRequest{Class: ad.ClassUser, Limit: 5000})
 	upns := map[string]string{}
 	for _, o := range res.Objects {
@@ -93,8 +149,7 @@ func NewTenant(dir *ad.FakeClient) *m365.FakeTenant {
 		}
 		enabled := u.AccountEnabled != nil && *u.AccountEnabled
 		if enabled {
-			groups = append(groups, m365.Group{ID: "g-all-company", DisplayName: "Contoso Labs (all company)", Mail: "allcompany@contoso-labs.example",
-				SecurityEnabled: false, MailEnabled: true, Kind: "microsoft365"})
+			groups = append(groups, cg[GroupAllCompany])
 		}
 		methods := []string{"microsoftAuthenticator", "phone"}
 		switch name {
@@ -115,15 +170,15 @@ func NewTenant(dir *ad.FakeClient) *m365.FakeTenant {
 		switch o.First("department") {
 		case "Engineering":
 			if enabled {
-				groups = append(groups, m365.Group{ID: "g-plant2", DisplayName: "Plant 2 Engineering", Mail: "plant2@contoso-labs.example", MailEnabled: true, Kind: "microsoft365"})
+				groups = append(groups, cg[GroupPlant2])
 			}
 		case "Sales":
 			if enabled {
-				groups = append(groups, m365.Group{ID: "g-pipeline", DisplayName: "Sales Pipeline Readers", SecurityEnabled: true, Kind: "cloud"})
+				groups = append(groups, cg[GroupSalesPipeline])
 			}
 		}
 		if name == "Kofi Asante" {
-			groups = append(groups, m365.Group{ID: "g-helpdesk-admins", DisplayName: "Helpdesk Administrators (role-assignable)", SecurityEnabled: true, Kind: "role"})
+			groups = append(groups, cg[GroupHelpdeskAdmins])
 		}
 		t.Users = append(t.Users, u)
 		t.Groups[u.ID] = groups
@@ -139,11 +194,29 @@ func NewTenant(dir *ad.FakeClient) *m365.FakeTenant {
 		Licenses: []m365.License{e3}}
 	t.Users = append(t.Users, farah)
 	t.Methods[farah.ID] = []string{"microsoftAuthenticator"}
-	t.Groups[farah.ID] = []m365.Group{{ID: "g-all-company", DisplayName: "Contoso Labs (all company)", Mail: "allcompany@contoso-labs.example", MailEnabled: true, Kind: "microsoft365"}}
+	t.Groups[farah.ID] = []m365.Group{cg[GroupAllCompany]}
 	// The cloud-only shared mailbox that holds ConflictUser's address.
 	t.Users = append(t.Users, m365.User{ID: cloudID(902), UserPrincipalName: "sales.desk@contoso-labs.example", DisplayName: "Sales Desk",
 		Mail: "sales.desk@contoso-labs.example", ProxyAddresses: []string{"SMTP:sales.desk@contoso-labs.example", "smtp:jade.mbeki@contosolabs.mail.example"},
 		AccountEnabled: ptr(false), CreatedDateTime: ptr(Now.AddDate(-1, 0, 0))})
+	e3Used := 0
+	for _, u := range t.Users {
+		for _, l := range u.Licenses {
+			if l.SkuID == e3.SkuID {
+				e3Used++
+			}
+		}
+	}
+	t.Skus = []m365.Sku{
+		{ID: e3.SkuID, PartNumber: "SPE_E3", Enabled: e3Used + E3Free, Consumed: e3Used, Plans: []m365.Plan{
+			{ID: "efb87545-963c-4e0d-99df-69c6916d9eb0", Name: "EXCHANGE_S_ENTERPRISE"},
+			{ID: "5dbe027f-2339-4123-9542-606e4d348a72", Name: "SHAREPOINTENTERPRISE"},
+			{ID: "57ff2da0-773e-42df-b2af-ffb7a2317929", Name: "TEAMS1"},
+			{ID: "0feaeb32-d00e-4d66-bd5a-43b5b83db82c", Name: "MCOSTANDARD"},
+			{ID: "7547a3fe-08ee-4ccb-b430-5077c5041653", Name: "YAMMER_ENTERPRISE"}}},
+		{ID: SkuPowerBIPro, PartNumber: "POWER_BI_PRO", Enabled: 10, Consumed: 7},
+		{ID: SkuVisio, PartNumber: "VISIOCLIENT", Enabled: 3, Consumed: 3},
+	}
 	return t
 }
 
@@ -217,6 +290,14 @@ func copyAttributes(o ad.Object, managerUPN string, u *m365.User) {
 // time to the directory's clock, so differences clear; an address that is
 // in a provisioning conflict stays out, as Entra does.
 func NewSyncer(dir *ad.FakeClient, tenant *m365.FakeTenant) *dirsync.Fake {
+	return NewSyncerWithLatency(dir, tenant, 0)
+}
+
+// NewSyncerWithLatency is NewSyncer where a new AD user in the sync scope
+// appears in the tenant latency after Sync now instead of at once, as a real
+// export takes a while; the console's demo mode uses it so onboarding visibly
+// waits for the cloud user. Existing users still update at once.
+func NewSyncerWithLatency(dir *ad.FakeClient, tenant *m365.FakeTenant, latency time.Duration) *dirsync.Fake {
 	clock := func() time.Time {
 		if dir.Now != nil {
 			return dir.Now().UTC()
@@ -239,20 +320,29 @@ func NewSyncer(dir *ad.FakeClient, tenant *m365.FakeTenant) *dirsync.Fake {
 		}
 		h.NextCycle = &next
 	}
+	var created atomic.Int64
 	f.OnSync = func(ctx context.Context, obj ad.Object) error {
 		id, err := ad.ImmutableID(obj.First("objectguid"))
 		if err != nil {
 			return nil // no source anchor: nothing to export
 		}
 		u, err := tenant.UserByImmutableID(ctx, id)
-		if err != nil || u == nil {
-			return err // not in the sync scope
+		if err != nil {
+			return err
 		}
 		mgr := ""
 		if dn := obj.First("manager"); dn != "" {
 			if m, err := dir.Get(ctx, dn); err == nil {
 				mgr = m.First("userprincipalname")
 			}
+		}
+		if u == nil {
+			n := int(created.Add(1))
+			if latency > 0 {
+				time.AfterFunc(latency, func() { _ = export(context.Background(), tenant, obj, id, mgr, clock(), n) })
+				return nil
+			}
+			return export(ctx, tenant, obj, id, mgr, clock(), n)
 		}
 		copyAttributes(obj, mgr, u)
 		for _, e := range u.ProvisioningErrors {
@@ -265,6 +355,47 @@ func NewSyncer(dir *ad.FakeClient, tenant *m365.FakeTenant) *dirsync.Fake {
 		return nil
 	}
 	return f
+}
+
+// export creates the cloud user for a new AD user in the sync scope, as a
+// sync cycle would: immutable ID from objectGUID, the synced attributes, the
+// last sync time, and E3 when the user is in the group-based licensing group.
+// A cloud-only account already holding the UPN or address would soft match;
+// the demo leaves it alone (the onboarding check blocks that case).
+func export(ctx context.Context, tenant *m365.FakeTenant, obj ad.Object, id, mgr string, now time.Time, n int) error {
+	inScope := false
+	for _, ou := range SyncScope() {
+		inScope = inScope || ad.UnderDN(obj.DN, ou)
+	}
+	if !inScope || !hasClass(obj, "user") || hasClass(obj, "computer") {
+		return nil
+	}
+	for _, v := range []string{obj.First("userprincipalname"), obj.First("mail")} {
+		if v == "" {
+			continue
+		}
+		if held, err := tenant.UsersByName(ctx, v); err != nil || len(held) > 0 {
+			return err
+		}
+	}
+	u := m365.User{ID: cloudID(500 + n), OnPremisesImmutableID: id, OnPremisesSyncEnabled: ptr(true), CreatedDateTime: ptr(now),
+		OnPremisesLastSyncDateTime: ptr(now)}
+	copyAttributes(obj, mgr, &u)
+	var synced []string
+	for _, g := range obj.Values("memberof") {
+		cn := strings.TrimPrefix(strings.SplitN(g, ",", 2)[0], "CN=")
+		if cn == "M365 E3 Licensing" {
+			l := e3
+			l.ViaGroup = true
+			u.Licenses = []m365.License{l}
+		}
+		synced = append(synced, "g-"+strings.ToLower(strings.ReplaceAll(cn, " ", "-")))
+	}
+	tenant.UpdateUser(u)
+	for _, gid := range synced {
+		_ = tenant.AddGroupMember(ctx, gid, u.ID) // synced groups another member already shows
+	}
+	return nil
 }
 
 func without(list []string, v string) []string {

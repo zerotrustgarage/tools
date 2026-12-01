@@ -146,7 +146,7 @@ func TestEditPlanApplyAndTemplate(t *testing.T) {
 		t.Fatal("timeline lacks record entries")
 	}
 	ts, errs := s.Templates()
-	if len(errs) != 0 || len(ts) != 6 {
+	if len(errs) != 0 || len(ts) != 7 {
 		t.Fatalf("templates: %d %v", len(ts), errs)
 	}
 	prev, err := s.PreviewTemplate("Sales staff", map[string]string{"givenName": "Jade", "sn": "Mbeki", "title": "AE", "employeeID": "E3001"})

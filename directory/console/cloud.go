@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/zerotrustgarage/tools/directory/engine/dirsync"
+	"github.com/zerotrustgarage/tools/directory/engine/exonprem"
 	"github.com/zerotrustgarage/tools/directory/engine/m365"
 	"github.com/zerotrustgarage/tools/directory/engine/mirror"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 	"github.com/zerotrustgarage/tools/directory/engine/record"
 )
 
@@ -30,8 +32,11 @@ type CloudStatus struct {
 	SyncKind   string `json:"syncKind,omitempty"`
 	SyncServer string `json:"syncServer,omitempty"`
 	// SyncReady is true when Sync now and sync health can run in this build.
-	SyncReady bool   `json:"syncReady"`
-	Note      string `json:"note"`
+	SyncReady bool `json:"syncReady"`
+	// Onboarding is true when onboarding is switched on for Microsoft 365
+	// (its write permissions are requested at sign-in).
+	Onboarding bool   `json:"onboarding"`
+	Note       string `json:"note"`
 }
 
 // CloudBackend is the Microsoft 365 and directory synchronization source of a
@@ -49,19 +54,39 @@ type CloudBackend interface {
 	// Syncer returns the configured sync method, dirsync.ErrNotConfigured
 	// when there is none.
 	Syncer() (dirsync.Syncer, error)
+	// CloudWriter returns the signed-in tenant for onboarding writes, or an
+	// error that says why there is none (onboarding off, not signed in).
+	CloudWriter() (m365.Writer, error)
+	// Mailboxer returns the on-premises Exchange step, or an error that says
+	// why there is none ("Exchange step not configured").
+	Mailboxer() (exonprem.Mailboxer, error)
+	// SyncScope returns the in-scope OUs; nil when not configured.
+	SyncScope() onboarding.SyncScope
 }
 
 // SyncSettings name the customer's sync method.
 type SyncSettings struct {
 	Kind   dirsync.Kind `json:"kind,omitempty"`   // "", connect, cloud
 	Server string       `json:"server,omitempty"` // the Connect Sync server's DNS name
+	// Scope lists the OUs whose users are synchronized (subtrees), for the
+	// onboarding sync scope check (runbook R12). Empty: not configured.
+	Scope []string `json:"scope,omitempty"`
+}
+
+// ExchangeSettings choose the mailbox model for onboarding (runbook 4.3) and
+// the host that runs Enable-RemoteMailbox. Empty Model: not configured.
+type ExchangeSettings struct {
+	Model  exonprem.Model `json:"model,omitempty"`  // cloud-only, hybrid-server or hybrid-tools
+	Server string         `json:"server,omitempty"` // Exchange server (hybrid-server) or tools host (hybrid-tools)
 }
 
 // CloudSettings are saved in cloud.json beside settings.json (CloudSettingsPath),
-// so the sign-in settings file keeps its format.
+// so the sign-in settings file keeps its format. Every field is optional, so
+// files written before D4 still load.
 type CloudSettings struct {
-	M365 *m365.Settings `json:"m365,omitempty"`
-	Sync SyncSettings   `json:"sync"`
+	M365     *m365.Settings    `json:"m365,omitempty"`
+	Sync     SyncSettings      `json:"sync"`
+	Exchange *ExchangeSettings `json:"exchange,omitempty"`
 }
 
 // Validate checks the cloud settings' shape.
@@ -83,6 +108,22 @@ func (c CloudSettings) Validate() error {
 		}
 	default:
 		return fmt.Errorf("unknown sync method %q (connect or cloud)", c.Sync.Kind)
+	}
+	for _, ou := range c.Sync.Scope {
+		if !strings.Contains(ou, "=") || strings.ContainsAny(ou, "\x00\r\n") {
+			return fmt.Errorf("sync scope entry %q is not an OU distinguished name", ou)
+		}
+	}
+	if e := c.Exchange; e != nil {
+		switch e.Model {
+		case exonprem.ModelUnknown, exonprem.ModelCloudOnly:
+		case exonprem.ModelHybridServer, exonprem.ModelHybridTools:
+			if strings.TrimSpace(e.Server) == "" {
+				return errors.New("hybrid Exchange needs the Exchange server, or the host with the Exchange management tools")
+			}
+		default:
+			return fmt.Errorf("unknown mailbox model %q (cloud-only, hybrid-server or hybrid-tools)", e.Model)
+		}
 	}
 	return nil
 }

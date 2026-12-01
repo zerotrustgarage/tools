@@ -3,6 +3,7 @@
 import { $, h, icon, kindIcon, clear, call, errText, debounce, state, nav, pick, shortDate, plural, spinner, emptyState, badge, rdnName } from './core.js';
 import { reviewPlan } from './plan.js';
 import { planNow } from './object.js';
+import { showReview, drawChecks, cloudHint, stepper } from './onboard.js';
 
 // ---- New object --------------------------------------------------------------------------
 
@@ -10,9 +11,15 @@ let chosen = null; // template name
 let form = {};
 let previewSeq = 0;
 
+/** newStarter opens the same template with an empty form (after a finished onboarding). */
+export function newStarter() {
+  form = {};
+  nav.setPage('new');
+}
+
 export async function showNew() {
   const page = clear($('#page-new'));
-  page.append(pageHead('New object', 'Templates set the OU, naming, groups and attributes. Fill in the form and review the plan; nothing is created until you apply.'));
+  page.append(pageHead('New object', 'Templates set the OU, naming, groups and attributes. People are onboarded as one job across Active Directory, Exchange and Microsoft 365; groups and contacts are created through a plan. Nothing is written until you start or apply.'));
   const body = h('div', { class: 'new-layout' }, h('div', { class: 'loading-line' }, spinner(), ' Loading templates'));
   page.append(body);
   let list;
@@ -48,6 +55,7 @@ export async function showNew() {
   if (!t) main.append(emptyState('template', 'Choose a template', 'Pick a template on the left to start a new user, group or contact.'));
   else main.append(templateForm(t));
   clear(body).append(side, main);
+  if (t && (t.class || 'user').toLowerCase() === 'user') page.querySelector('.page-tools').append(stepper(0));
 }
 
 function pageHead(title, text, ...tools) {
@@ -59,7 +67,26 @@ function templateForm(t) {
   const wrap = h('div', { class: 'tpl-form-wrap' });
   const f = h('form', { class: 'form tpl-form', id: 'tpl-form', autocomplete: 'off' });
   const preview = h('div', { class: 'preview card', id: 'tpl-preview' });
-  const create = h('button', { type: 'submit', class: 'primary', id: 'tpl-create', disabled: true }, 'Review plan');
+  // People are onboarded (D4): the checks run beside the preview and Review builds the whole job.
+  const onboard = cls === 'user';
+  const create = h('button', { type: 'submit', class: 'primary', id: 'tpl-create', disabled: true }, onboard ? 'Review onboarding' : 'Review plan');
+  const checksBox = onboard ? h('section', { class: 'card ob-checks-card', id: 'ob-checks-card' }) : null;
+  if (checksBox) drawChecks(checksBox, null, false);
+  let checksSeq = 0;
+  const runChecks = debounce(async () => {
+    const mine = ++checksSeq;
+    drawChecks(checksBox, lastReport, true);
+    try {
+      const r = await call('OnboardingChecks', t.name, formValues());
+      if (mine !== checksSeq) return;
+      lastReport = r;
+      drawChecks(checksBox, r, false);
+    } catch (e) {
+      if (mine !== checksSeq) return;
+      clear(checksBox).append(h('h3', { text: 'Checks' }), h('p', { class: 'error small', text: errText(e) }));
+    }
+  }, 400);
+  let lastReport = null;
   const field = (attr, label, opts = {}) => {
     let input;
     if (opts.type === 'user') {
@@ -96,6 +123,7 @@ function templateForm(t) {
   f.addEventListener('submit', (e) => {
     e.preventDefault();
     const values = formValues();
+    if (onboard) { showReview(t.name, values, () => showNew()); return; }
     reviewPlan((ticket) => call('PlanTemplate', t.name, values, ticket), { onApplied: (res) => {
       if (res.ok) { form = {}; const dn = (res.steps || [])[0] && res.steps[0].dn; showNew(); if (dn) setTimeout(() => nav.openObject(dn), 0); }
     } });
@@ -108,6 +136,9 @@ function templateForm(t) {
       if (mine !== previewSeq) return;
       drawPreview(preview, p);
       create.disabled = (p.problems || []).length > 0;
+      if (onboard) {
+        if ((p.problems || []).length) { checksSeq++; lastReport = null; drawChecks(checksBox, null, false); } else runChecks();
+      }
     } catch (e) {
       if (mine !== previewSeq) return;
       clear(preview).append(h('p', { class: 'error', text: errText(e) }));
@@ -117,7 +148,7 @@ function templateForm(t) {
   const refresh = () => { create.disabled = true; run(); };
   refresh();
   wrap.append(h('div', { class: 'card tpl-card' }, h('div', { class: 'card-head' }, h('h3', { text: t.name }), h('span', { class: 'count', text: 'version ' + t.version })),
-    t.description ? h('p', { class: 'muted small', text: t.description }) : null, f), preview);
+    t.description ? h('p', { class: 'muted small', text: t.description }) : null, onboard ? cloudHint() : null, f), h('div', { class: 'tpl-right' }, preview, checksBox));
   return wrap;
 }
 

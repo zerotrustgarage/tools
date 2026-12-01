@@ -17,6 +17,11 @@ const (
 	ClassComputer  Class = "computer"
 	ClassContact   Class = "contact"
 	ClassContainer Class = "container" // organizational units and containers
+	// ClassExchangeOrganization and ClassExchangeServer find the Exchange
+	// organization and Exchange server objects in the configuration
+	// partition (exonprem's mailbox model detection, runbook 4.3).
+	ClassExchangeOrganization Class = "msExchOrganizationContainer"
+	ClassExchangeServer       Class = "msExchExchangeServer"
 )
 
 // QuickFilter is a named, engine-built filter (runbook R47). Callers never
@@ -57,6 +62,10 @@ func BuildFilter(req SearchRequest) (string, error) {
 		parts = append(parts, "(objectCategory=person)(objectClass=contact)")
 	case ClassContainer:
 		parts = append(parts, "(|(objectClass=organizationalUnit)(objectClass=container)(objectClass=builtinDomain))")
+	case ClassExchangeOrganization:
+		parts = append(parts, "(objectClass=msExchOrganizationContainer)")
+	case ClassExchangeServer:
+		parts = append(parts, "(objectClass=msExchExchangeServer)")
 	default:
 		return "", fmt.Errorf("unknown object class %q", req.Class)
 	}
@@ -184,6 +193,14 @@ func Matches(req SearchRequest, o Object) bool {
 		}
 	case ClassContainer:
 		if !classes["organizationalunit"] && !classes["container"] && !classes["builtindomain"] {
+			return false
+		}
+	case ClassExchangeOrganization:
+		if !classes["msexchorganizationcontainer"] {
+			return false
+		}
+	case ClassExchangeServer:
+		if !classes["msexchexchangeserver"] {
 			return false
 		}
 	}

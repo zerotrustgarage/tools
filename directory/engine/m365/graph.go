@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,7 +91,10 @@ type Graph struct {
 	noSignIn   bool // Graph refused signInActivity in this session
 }
 
-var _ Tenant = (*Graph)(nil)
+var (
+	_ Tenant = (*Graph)(nil)
+	_ Writer = (*Graph)(nil)
+)
 
 // maxResponse bounds one Graph response body.
 const maxResponse = 16 << 20
@@ -604,34 +608,43 @@ func (g *Graph) UserGroups(ctx context.Context, userID string) ([]Group, error) 
 	if err != nil {
 		return nil, err
 	}
-	type graphGroup struct {
-		ID                    string   `json:"id"`
-		DisplayName           string   `json:"displayName"`
-		Mail                  string   `json:"mail"`
-		SecurityEnabled       *bool    `json:"securityEnabled"`
-		MailEnabled           *bool    `json:"mailEnabled"`
-		OnPremisesSyncEnabled *bool    `json:"onPremisesSyncEnabled"`
-		GroupTypes            []string `json:"groupTypes"`
-		IsAssignableToRole    *bool    `json:"isAssignableToRole"`
-	}
 	raw, err := getAll[graphGroup](ctx, g, g.base+"/users/"+id+"/memberOf/microsoft.graph.group?"+query(
 		"$count", "true",
-		"$select", "id,displayName,mail,securityEnabled,mailEnabled,onPremisesSyncEnabled,groupTypes,isAssignableToRole"), true)
+		"$select", groupSelect), true)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Group, 0, len(raw))
 	for _, r := range raw {
-		gr := Group{
-			ID: r.ID, DisplayName: r.DisplayName, Mail: r.Mail,
-			SecurityEnabled:       isTrue(r.SecurityEnabled),
-			MailEnabled:           isTrue(r.MailEnabled),
-			OnPremisesSyncEnabled: isTrue(r.OnPremisesSyncEnabled),
-		}
-		gr.Kind = groupKind(gr.OnPremisesSyncEnabled, r.GroupTypes, isTrue(r.IsAssignableToRole))
-		out = append(out, gr)
+		out = append(out, r.group())
 	}
 	return out, nil
+}
+
+// groupSelect is exactly the Graph properties behind Group.
+const groupSelect = "id,displayName,mail,securityEnabled,mailEnabled,onPremisesSyncEnabled,groupTypes,isAssignableToRole"
+
+// graphGroup is a Graph group as selected by groupSelect.
+type graphGroup struct {
+	ID                    string   `json:"id"`
+	DisplayName           string   `json:"displayName"`
+	Mail                  string   `json:"mail"`
+	SecurityEnabled       *bool    `json:"securityEnabled"`
+	MailEnabled           *bool    `json:"mailEnabled"`
+	OnPremisesSyncEnabled *bool    `json:"onPremisesSyncEnabled"`
+	GroupTypes            []string `json:"groupTypes"`
+	IsAssignableToRole    *bool    `json:"isAssignableToRole"`
+}
+
+func (r graphGroup) group() Group {
+	gr := Group{
+		ID: r.ID, DisplayName: r.DisplayName, Mail: r.Mail,
+		SecurityEnabled:       isTrue(r.SecurityEnabled),
+		MailEnabled:           isTrue(r.MailEnabled),
+		OnPremisesSyncEnabled: isTrue(r.OnPremisesSyncEnabled),
+	}
+	gr.Kind = groupKind(gr.OnPremisesSyncEnabled, r.GroupTypes, isTrue(r.IsAssignableToRole))
+	return gr
 }
 
 // groupKind: synced from AD first, then Microsoft 365 (Unified), then
@@ -767,4 +780,227 @@ func containsFold(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// Onboarding writes (D4, design 8.2a). Every ID that goes into a path is
+// checked as a GUID first and escaped, so tenant or template data cannot
+// change which object a write reaches.
+
+// guidSegment validates id as a GUID and escapes it for a URL path.
+func guidSegment(kind, id string) (string, error) {
+	if !validGUID(id) {
+		return "", fmt.Errorf("m365: %q is not a %s ID (a GUID)", sanitize(id, 60), kind)
+	}
+	return url.PathEscape(id), nil
+}
+
+// SubscribedSkus lists the tenant's subscriptions with counts and plans. The
+// counts are read fresh on every call (a license plan must not use stale
+// numbers); the skuId to skuPartNumber cache that the mirror uses is
+// refreshed from the same answer.
+func (g *Graph) SubscribedSkus(ctx context.Context) ([]Sku, error) {
+	type graphSku struct {
+		SkuID         string `json:"skuId"`
+		SkuPartNumber string `json:"skuPartNumber"`
+		ConsumedUnits int    `json:"consumedUnits"`
+		PrepaidUnits  struct {
+			Enabled int `json:"enabled"`
+		} `json:"prepaidUnits"`
+		ServicePlans []struct {
+			ServicePlanID   string `json:"servicePlanId"`
+			ServicePlanName string `json:"servicePlanName"`
+		} `json:"servicePlans"`
+	}
+	raw, err := getAll[graphSku](ctx, g, g.base+"/subscribedSkus?"+query("$select",
+		"skuId,skuPartNumber,prepaidUnits,consumedUnits,servicePlans"), false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Sku, 0, len(raw))
+	names := make(map[string]string, len(raw))
+	for _, r := range raw {
+		s := Sku{ID: r.SkuID, PartNumber: r.SkuPartNumber, Enabled: r.PrepaidUnits.Enabled, Consumed: r.ConsumedUnits}
+		for _, p := range r.ServicePlans {
+			s.Plans = append(s.Plans, Plan{ID: p.ServicePlanID, Name: p.ServicePlanName})
+		}
+		out = append(out, s)
+		names[strings.ToLower(r.SkuID)] = r.SkuPartNumber
+	}
+	g.mu.Lock()
+	g.skus, g.skusLoaded = names, true
+	g.mu.Unlock()
+	return out, nil
+}
+
+// AssignLicenses adds and removes licenses on a user in one assignLicense
+// call (all or nothing). Adding a license the user already has updates its
+// disabled plans and is not an error. A refusal for a missing usage
+// location or for no free units is a *LicenseError carrying Graph's message.
+func (g *Graph) AssignLicenses(ctx context.Context, userID string, add []LicenseAssignment, removeSkuIDs []string) error {
+	id, err := guidSegment("user", userID)
+	if err != nil {
+		return err
+	}
+	type assigned struct {
+		SkuID         string   `json:"skuId"`
+		DisabledPlans []string `json:"disabledPlans"`
+	}
+	body := struct {
+		AddLicenses    []assigned `json:"addLicenses"`
+		RemoveLicenses []string   `json:"removeLicenses"`
+	}{AddLicenses: []assigned{}, RemoveLicenses: []string{}}
+	for _, a := range add {
+		if !validGUID(a.SkuID) {
+			return fmt.Errorf("m365: %q is not a SKU ID (a GUID)", sanitize(a.SkuID, 60))
+		}
+		plans := []string{}
+		for _, p := range a.DisabledPlans {
+			if !validGUID(p) {
+				return fmt.Errorf("m365: %q is not a service plan ID (a GUID)", sanitize(p, 60))
+			}
+			plans = append(plans, p)
+		}
+		body.AddLicenses = append(body.AddLicenses, assigned{SkuID: a.SkuID, DisabledPlans: plans})
+	}
+	for _, r := range removeSkuIDs {
+		if !validGUID(r) {
+			return fmt.Errorf("m365: %q is not a SKU ID (a GUID)", sanitize(r, 60))
+		}
+		body.RemoveLicenses = append(body.RemoveLicenses, r)
+	}
+	if len(body.AddLicenses) == 0 && len(body.RemoveLicenses) == 0 {
+		return nil
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("m365: encoding the request body: %w", err)
+	}
+	return licenseError(g.send(ctx, http.MethodPost, g.base+"/users/"+id+"/assignLicense", payload, false, nil))
+}
+
+// SetUsageLocation sets the user's usageLocation (PATCH /users/{id}).
+func (g *Graph) SetUsageLocation(ctx context.Context, userID, location string) error {
+	id, err := guidSegment("user", userID)
+	if err != nil {
+		return err
+	}
+	loc, err := usageLocation(location)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(map[string]string{"usageLocation": loc})
+	if err != nil {
+		return err
+	}
+	return g.send(ctx, http.MethodPatch, g.base+"/users/"+id, payload, false, nil)
+}
+
+// GroupByID reads one group; nil when Graph answers 404.
+func (g *Graph) GroupByID(ctx context.Context, groupID string) (*Group, error) {
+	id, err := guidSegment("group", groupID)
+	if err != nil {
+		return nil, err
+	}
+	var r graphGroup
+	err = g.send(ctx, http.MethodGet, g.base+"/groups/"+id+"?"+query("$select", groupSelect), nil, false, &r)
+	var ge *GraphError
+	if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	gr := r.group()
+	return &gr, nil
+}
+
+// MaxFoundGroups caps FindGroups: one page, never followed further, so a
+// short prefix cannot page through the whole tenant.
+const MaxFoundGroups = 50
+
+// maxGroupName is the longest group displayName Entra accepts.
+const maxGroupName = 256
+
+// FindGroups finds groups whose displayName starts with text, at most
+// MaxFoundGroups, sorted by name. startsWith on group displayName works by
+// default, without ConsistencyLevel (aad-advanced-queries, group properties).
+func (g *Graph) FindGroups(ctx context.Context, text string) ([]Group, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	if len([]rune(text)) > maxGroupName {
+		return nil, fmt.Errorf("m365: a group name is at most %d characters", maxGroupName)
+	}
+	var p struct {
+		Value []graphGroup `json:"value"`
+	}
+	err := g.send(ctx, http.MethodGet, g.base+"/groups?"+query(
+		"$filter", "startswith(displayName,"+odataString(text)+")",
+		"$select", groupSelect,
+		"$top", strconv.Itoa(MaxFoundGroups)), nil, false, &p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Group, 0, min(len(p.Value), MaxFoundGroups))
+	for _, r := range p.Value {
+		if len(out) == MaxFoundGroups {
+			break
+		}
+		out = append(out, r.group())
+	}
+	sortGroups(out)
+	return out, nil
+}
+
+func sortGroups(gs []Group) {
+	sort.SliceStable(gs, func(i, j int) bool {
+		return strings.ToLower(gs[i].DisplayName) < strings.ToLower(gs[j].DisplayName)
+	})
+}
+
+// AddGroupMember adds a user to a group (POST /groups/{id}/members/$ref).
+// Graph answers 400 when the user is already a member; Learn names the case
+// but not the text, which in practice is "One or more added object
+// references already exist for the following modified properties:
+// 'members'.", so a 400 that says "already exist" is success.
+func (g *Graph) AddGroupMember(ctx context.Context, groupID, userID string) error {
+	gid, err := guidSegment("group", groupID)
+	if err != nil {
+		return err
+	}
+	uid, err := guidSegment("user", userID)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(map[string]string{"@odata.id": g.base + "/directoryObjects/" + uid})
+	if err != nil {
+		return err
+	}
+	err = g.send(ctx, http.MethodPost, g.base+"/groups/"+gid+"/members/$ref", payload, false, nil)
+	var ge *GraphError
+	if errors.As(err, &ge) && ge.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(ge.Message), "already exist") {
+		return nil
+	}
+	return err
+}
+
+// RemoveGroupMember removes a user from a group
+// (DELETE /groups/{id}/members/{id}/$ref). The /$ref is never left out:
+// without it Graph deletes the member object itself when the app may
+// (group-delete-members, caution). 404 (not a member) is success.
+func (g *Graph) RemoveGroupMember(ctx context.Context, groupID, userID string) error {
+	gid, err := guidSegment("group", groupID)
+	if err != nil {
+		return err
+	}
+	uid, err := guidSegment("user", userID)
+	if err != nil {
+		return err
+	}
+	err = g.send(ctx, http.MethodDelete, g.base+"/groups/"+gid+"/members/"+uid+"/$ref", nil, false, nil)
+	var ge *GraphError
+	if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
+		return nil
+	}
+	return err
 }

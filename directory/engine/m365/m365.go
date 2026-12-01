@@ -57,6 +57,12 @@ type Settings struct {
 	// CloudSync enables Cloud Sync provisioning on demand (needs
 	// Synchronization.ReadWrite.All and the Hybrid Identity Administrator role).
 	CloudSync bool `json:"cloudSync,omitempty"`
+	// Onboarding enables the onboarding writes (design 8.2a): licenses, cloud
+	// group membership and usage location, through the delegated permissions
+	// in onboardingScopes. The technician also needs an Entra role that allows
+	// them, for example License Administrator and Groups Administrator, or
+	// User Administrator.
+	Onboarding bool `json:"onboarding,omitempty"`
 }
 
 // Validate checks the settings' shape.

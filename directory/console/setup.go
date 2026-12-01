@@ -12,7 +12,9 @@ import (
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
 	"github.com/zerotrustgarage/tools/directory/engine/auth"
 	"github.com/zerotrustgarage/tools/directory/engine/dirsync"
+	"github.com/zerotrustgarage/tools/directory/engine/exonprem"
 	"github.com/zerotrustgarage/tools/directory/engine/m365"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 )
 
 // SetupBackend is used until the sign-in settings exist: it signs nobody in
@@ -42,6 +44,13 @@ func (SetupBackend) Tenant() (m365.Tenant, error)      { return nil, errors.New(
 func (SetupBackend) Syncer() (dirsync.Syncer, error) {
 	return nil, errors.New("complete the setup first")
 }
+func (SetupBackend) CloudWriter() (m365.Writer, error) {
+	return nil, errors.New("complete the setup first")
+}
+func (SetupBackend) Mailboxer() (exonprem.Mailboxer, error) {
+	return nil, errors.New("complete the setup first")
+}
+func (SetupBackend) SyncScope() onboarding.SyncScope { return nil }
 
 // SetupRequest is the first-run form.
 type SetupRequest struct {
@@ -66,6 +75,15 @@ type SetupRequest struct {
 	// SyncKind "cloud" also turns on Cloud Sync provisioning on demand.
 	SyncKind   string `json:"syncKind"`   // "", connect or cloud
 	SyncServer string `json:"syncServer"` // Connect Sync server DNS name
+	// Onboarding (optional, D4). Onboarding switches on the Microsoft 365
+	// write permissions for licenses, cloud groups and usage location.
+	Onboarding bool `json:"onboarding"`
+	// SyncScope lists the OU DNs whose users are synchronized.
+	SyncScope []string `json:"syncScope"`
+	// MailboxModel is "", cloud-only, hybrid-server or hybrid-tools;
+	// ExchangeServer is the Exchange server or the management tools host.
+	MailboxModel   string `json:"mailboxModel"`
+	ExchangeServer string `json:"exchangeServer"`
 }
 
 // cloudSettings turns the form's Microsoft 365 fields into CloudSettings;
@@ -74,13 +92,22 @@ func (r SetupRequest) cloudSettings() (CloudSettings, bool) {
 	var c CloudSettings
 	tid, cid := strings.TrimSpace(r.TenantID), strings.TrimSpace(r.ClientID)
 	if tid != "" || cid != "" {
-		c.M365 = &m365.Settings{TenantID: tid, ClientID: cid, Cloud: m365.Cloud(strings.TrimSpace(r.Cloud)), CloudSync: r.SyncKind == string(dirsync.KindCloud)}
+		c.M365 = &m365.Settings{TenantID: tid, ClientID: cid, Cloud: m365.Cloud(strings.TrimSpace(r.Cloud)), CloudSync: r.SyncKind == string(dirsync.KindCloud),
+			Onboarding: r.Onboarding}
 		if c.M365.Cloud == "" {
 			c.M365.Cloud = m365.CloudCommercial
 		}
 	}
 	c.Sync = SyncSettings{Kind: dirsync.Kind(strings.TrimSpace(r.SyncKind)), Server: strings.TrimSpace(r.SyncServer)}
-	return c, c.M365 != nil || c.Sync.Kind != dirsync.KindNone
+	for _, ou := range r.SyncScope {
+		if ou = strings.TrimSpace(ou); ou != "" {
+			c.Sync.Scope = append(c.Sync.Scope, ou)
+		}
+	}
+	if m := strings.TrimSpace(r.MailboxModel); m != "" {
+		c.Exchange = &ExchangeSettings{Model: exonprem.Model(m), Server: strings.TrimSpace(r.ExchangeServer)}
+	}
+	return c, c.M365 != nil || c.Sync.Kind != dirsync.KindNone || len(c.Sync.Scope) > 0 || c.Exchange != nil
 }
 
 // Live wiring used by Configure; set by the desktop app (OpenWriter is

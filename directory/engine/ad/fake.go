@@ -32,8 +32,13 @@ type FakeClient struct {
 	FailOn  func(op, dn string) error
 	Ops     []string
 	Account string
+	nextRID int
 	DCName  string
 	Now     func() time.Time
+	// ConfigNC is the configurationNamingContext the fake's rootDSE reports
+	// (ConfigurationNamingContext); empty reports none. Configuration
+	// objects are ordinary entries in Objects under this DN.
+	ConfigNC string
 }
 
 func NewFake(objects []Object) *FakeClient {
@@ -134,6 +139,21 @@ func (f *FakeClient) LastLogon(ctx context.Context, dn string) (LastLogonResult,
 	return v, nil
 }
 
+func (f *FakeClient) configurationNamingContext(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return "", ErrClosed
+	}
+	if f.ConfigNC == "" {
+		return "", errNoConfigNC
+	}
+	return f.ConfigNC, nil
+}
+
 func (f *FakeClient) Close() error { f.mu.Lock(); defer f.mu.Unlock(); f.closed = true; return nil }
 
 func cloneObjects(in []Object) []Object {
@@ -146,3 +166,5 @@ func cloneObjects(in []Object) []Object {
 	}
 	return out
 }
+
+var _ configNamer = (*FakeClient)(nil)

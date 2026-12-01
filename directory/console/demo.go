@@ -10,7 +10,9 @@ import (
 	"github.com/zerotrustgarage/tools/directory/engine/ad"
 	"github.com/zerotrustgarage/tools/directory/engine/demo"
 	"github.com/zerotrustgarage/tools/directory/engine/dirsync"
+	"github.com/zerotrustgarage/tools/directory/engine/exonprem"
 	"github.com/zerotrustgarage/tools/directory/engine/m365"
+	"github.com/zerotrustgarage/tools/directory/engine/onboarding"
 )
 
 // DemoPassword is the password every demo account accepts.
@@ -32,6 +34,7 @@ type DemoBackend struct {
 	idle     time.Duration
 	tenant   *m365.FakeTenant
 	syncer   *dirsync.Fake
+	mailbox  *exonprem.Fake
 	cloudIn  bool
 }
 
@@ -44,7 +47,7 @@ func NewDemoBackend() *DemoBackend {
 	start := time.Now()
 	dir.Now = func() time.Time { return demo.Now.Add(time.Since(start)) }
 	t := demo.NewTenant(dir)
-	return &DemoBackend{dir: dir, idle: 15 * time.Minute, tenant: t, syncer: demo.NewSyncer(dir, t)}
+	return &DemoBackend{dir: dir, idle: 15 * time.Minute, tenant: t, syncer: demo.NewSyncer(dir, t), mailbox: demo.NewMailboxer()}
 }
 
 // DemoTenant exposes the demo tenant for tests.
@@ -154,7 +157,7 @@ func (d *DemoBackend) CloudStatus() CloudStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cs := CloudStatus{Configured: true, TenantID: "contoso-labs.example", Cloud: string(m365.CloudCommercial), SyncKind: string(dirsync.KindConnect),
-		SyncServer: "srv-entra01.lab.example", SyncReady: true,
+		SyncServer: "srv-entra01.lab.example", SyncReady: true, Onboarding: true,
 		Note: "Demo mode: a fictional Microsoft 365 tenant held in memory. Sync now copies the AD values to it at once."}
 	if st.SignedIn && d.cloudIn {
 		cs.SignedIn, cs.Account = true, d.cloudAccountLocked()
@@ -174,11 +177,14 @@ func (d *DemoBackend) CloudSignIn(ctx context.Context) error {
 
 func (d *DemoBackend) CloudSignOut() { d.mu.Lock(); d.cloudIn = false; d.mu.Unlock() }
 
-// demoTenant names the signed-in technician's cloud account.
+// demoTenant names the signed-in technician's cloud account. It is also an
+// m365.Writer through the fake tenant.
 type demoTenant struct {
 	*m365.FakeTenant
 	account string
 }
+
+var _ m365.Writer = demoTenant{}
 
 func (t demoTenant) Account() string { return t.account }
 
@@ -198,5 +204,39 @@ func (d *DemoBackend) Syncer() (dirsync.Syncer, error) {
 	if err := adSessionError(d.Status()); err != nil {
 		return nil, err
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	return d.syncer, nil
 }
+
+// SetSyncLatency makes a new user appear in the demo tenant latency after
+// Sync now, as a real sync cycle takes a while, so the desktop demo shows
+// onboarding waiting for the cloud user. Zero (the default) exports at once.
+func (d *DemoBackend) SetSyncLatency(latency time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.syncer = demo.NewSyncerWithLatency(d.dir, d.tenant, latency)
+}
+
+// CloudWriter is the demo tenant: onboarding is on in demo mode.
+func (d *DemoBackend) CloudWriter() (m365.Writer, error) {
+	t, err := d.Tenant()
+	if err != nil {
+		if errors.Is(err, m365.ErrNotSignedIn) {
+			return nil, errors.New("sign in to Microsoft 365: the cloud steps run as your Microsoft 365 account")
+		}
+		return nil, err
+	}
+	return t.(demoTenant), nil
+}
+
+// Mailboxer is the demo's Exchange organization (model C, management tools).
+func (d *DemoBackend) Mailboxer() (exonprem.Mailboxer, error) {
+	if err := adSessionError(d.Status()); err != nil {
+		return nil, err
+	}
+	return d.mailbox, nil
+}
+
+// SyncScope is the demo's Staff and Leavers OUs.
+func (d *DemoBackend) SyncScope() onboarding.SyncScope { return onboarding.ScopeList(demo.SyncScope()) }

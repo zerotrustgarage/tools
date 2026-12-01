@@ -360,8 +360,9 @@ func TestScopesPerCloud(t *testing.T) {
 		{CloudDoD, "https://dod-graph.microsoft.us", "https://login.microsoftonline.us"},
 	}
 	for _, c := range cases {
-		for _, sync := range []bool{false, true} {
-			sc, err := Scopes(Settings{Cloud: c.cloud, CloudSync: sync})
+		for i := 0; i < 4; i++ {
+			sync, onboarding := i&1 != 0, i&2 != 0
+			sc, err := Scopes(Settings{Cloud: c.cloud, CloudSync: sync, Onboarding: onboarding})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -374,6 +375,18 @@ func TestScopesPerCloud(t *testing.T) {
 			for _, p := range []string{"Application.Read.All", "Synchronization.Read.All", "Synchronization.ReadWrite.All"} {
 				if strings.Contains(joined, " "+c.host+"/"+p+" ") != sync {
 					t.Errorf("%s CloudSync=%v: %s in %v", c.cloud, sync, p, sc)
+				}
+			}
+			for _, p := range []string{"LicenseAssignment.ReadWrite.All", "GroupMember.ReadWrite.All", "User.ReadUpdate.All"} {
+				if strings.Contains(joined, " "+c.host+"/"+p+" ") != onboarding {
+					t.Errorf("%s Onboarding=%v: %s in %v", c.cloud, onboarding, p, sc)
+				}
+			}
+			// Never a permission that can delete users or rewrite whole
+			// directories.
+			for _, p := range []string{"User.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All"} {
+				if strings.Contains(joined, "/"+p+" ") {
+					t.Errorf("%s: %s requested in %v", c.cloud, p, sc)
 				}
 			}
 			for _, o := range []string{" openid ", " profile ", " offline_access "} {

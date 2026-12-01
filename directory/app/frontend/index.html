@@ -67,6 +67,7 @@
     <symbol id="i-empty" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19.5c.7-3.3 3.2-5.2 6.2-5.2 1.3 0 2.5.3 3.5 1M15.5 15.5l5 5M20.5 15.5l-5 5"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
     <symbol id="i-verify" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+    <symbol id="i-jobs" viewBox="0 0 24 24"><path d="M10.5 6.5h9M10.5 12h9M10.5 17.5h9"/><path d="m4 6.6 1.4 1.4 2.6-2.7M4 12.1l1.4 1.4 2.6-2.7M4.5 17.5H7"/></symbol>
     <symbol id="i-update" viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 19.5h14"/></symbol>
   </svg>
 
@@ -128,6 +129,15 @@
             <label id="s-syncserver-box">Connect Sync server<input id="s-syncserver" placeholder="srv-entra01.corp.example.com" spellcheck="false"></label>
             <p id="s-sync-help" class="muted small"></p>
           </fieldset>
+          <fieldset><legend>Onboarding <span class="opt">optional</span></legend>
+            <label class="check"><input type="checkbox" id="s-onboarding"> Use Microsoft 365 when onboarding starters: licenses, cloud groups and usage location</label>
+            <p id="s-onboarding-help" class="muted small">This adds the delegated permissions LicenseAssignment.ReadWrite.All, GroupMember.ReadWrite.All and User.ReadUpdate.All to the app registration. An administrator consents once; each technician still needs the matching Entra roles. Without it, onboarding creates the AD account and skips the cloud steps.</p>
+            <label><span>Sync scope <span class="opt">one OU distinguished name per line; new accounts outside it never reach Microsoft 365</span></span><textarea id="s-syncscope" rows="3" spellcheck="false" placeholder="OU=Staff,DC=corp,DC=example,DC=com"></textarea></label>
+            <div class="row2">
+              <label>Mailbox model<select id="s-mailbox"><option value="">Detect from Active Directory</option><option value="cloud-only">Cloud only (no Exchange in AD)</option><option value="hybrid-server">Hybrid with Exchange servers</option><option value="hybrid-tools">Hybrid with the Exchange management tools</option></select></label>
+              <label id="s-exchange-box">Exchange server or tools host<input id="s-exchange" placeholder="ex01.corp.example.com" spellcheck="false"></label>
+            </div>
+          </fieldset>
           <fieldset><legend>Access and session</legend>
             <div class="row2">
               <label>Operators group<input id="s-ops" value="ZTG Directory Operators" spellcheck="false"></label>
@@ -176,7 +186,7 @@
       <div class="brand"><img src="favicon.png" width="22" height="22" alt=""><span>ZTG Directory</span></div>
       <div class="search">
         <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="q" type="search" placeholder="Search people, groups, computers and contacts" spellcheck="false" autocomplete="off" aria-label="Search the directory">
+        <input id="q" type="search" placeholder="Search users, groups, computers" spellcheck="false" autocomplete="off" aria-label="Search the directory">
         <kbd>/</kbd>
       </div>
       <div class="top-right">
@@ -208,6 +218,7 @@
       <ul class="nav" id="nav-main">
         <li><button type="button" data-view="home"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>Overview</button></li>
         <li><button type="button" data-page="sync"><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg>Sync</button></li>
+        <li><button type="button" data-page="jobs"><svg class="ico" aria-hidden="true"><use href="#i-jobs"/></svg>Jobs<span class="nav-count" data-count="jobs"></span></button></li>
         <li><button type="button" data-page="records"><svg class="ico" aria-hidden="true"><use href="#i-records"/></svg>Change records</button></li>
         <li><button type="button" data-page="bin"><svg class="ico" aria-hidden="true"><use href="#i-recycle"/></svg>Recycle Bin</button></li>
         <li><button type="button" data-page="new"><svg class="ico" aria-hidden="true"><use href="#i-template"/></svg>Templates</button></li>
@@ -260,6 +271,7 @@
       <div id="page-bin" class="page" hidden></div>
       <div id="page-records" class="page" hidden></div>
       <div id="page-sync" class="page" hidden></div>
+      <div id="page-jobs" class="page" hidden></div>
     </section>
 
     <aside id="object" class="object" hidden aria-label="Object"></aside>
@@ -309,6 +321,9 @@
       <div class="actions-row"><button type="button" id="lock-signout" class="ghost">Sign out</button><button type="submit" class="primary" id="lock-btn-unlock">Unlock</button></div>
     </form>
   </div>
+
+  <!-- The starter sheet: shown on screen, and the only thing printed while it is open. -->
+  <div id="print-sheet" class="print-sheet" hidden></div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 </body>

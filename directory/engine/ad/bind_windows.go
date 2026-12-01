@@ -258,20 +258,37 @@ func (c *windowsClient) defaultNamingContext(ctx context.Context) (string, error
 	if nc != "" {
 		return nc, nil
 	}
-	res, err := c.searchWith(ctx, searchSpec{scope: ldapScopeBase, filter: "(objectClass=*)", limit: 1,
-		attrs: []string{"defaultNamingContext"}, rootDSE: true})
+	nc, err := c.rootDSEValue(ctx, "defaultNamingContext")
 	if err != nil {
 		return "", err
-	}
-	if len(res.Objects) == 0 {
-		return "", errors.New("the rootDSE returned no entry")
-	}
-	nc = strings.TrimSpace(res.Objects[0].First("defaultNamingContext"))
-	if nc == "" {
-		return "", errors.New("the rootDSE has no defaultNamingContext")
 	}
 	c.mu.Lock()
 	c.namingContext = nc
 	c.mu.Unlock()
 	return nc, nil
 }
+
+// configurationNamingContext reads the forest's configuration naming context
+// from the rootDSE (ConfigurationNamingContext).
+func (c *windowsClient) configurationNamingContext(ctx context.Context) (string, error) {
+	return c.rootDSEValue(ctx, "configurationNamingContext")
+}
+
+// rootDSEValue reads one single-valued rootDSE attribute.
+func (c *windowsClient) rootDSEValue(ctx context.Context, attr string) (string, error) {
+	res, err := c.searchWith(ctx, searchSpec{scope: ldapScopeBase, filter: "(objectClass=*)", limit: 1,
+		attrs: []string{attr}, rootDSE: true})
+	if err != nil {
+		return "", err
+	}
+	if len(res.Objects) == 0 {
+		return "", errors.New("the rootDSE returned no entry")
+	}
+	v := strings.TrimSpace(res.Objects[0].First(attr))
+	if v == "" {
+		return "", fmt.Errorf("the rootDSE has no %s", attr)
+	}
+	return v, nil
+}
+
+var _ configNamer = (*windowsClient)(nil)
