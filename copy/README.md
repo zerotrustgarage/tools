@@ -96,6 +96,12 @@ go build -trimpath -o dist/ztg-copy.exe ./cmd/ztg-copy
 ./dist/ztg-copy.exe check-updates --json
 ```
 
+`check-updates` and the desktop **Check for updates** button query GitHub releases only when you
+ask. No check runs at startup or during a copy. Until the first `copy-v` release with an MSI and
+`SHA256SUMS.txt` is published, the result is `unreleased` (exit 0), which is not the same as up
+to date. Nothing is downloaded or installed; the desktop dialog only offers to open the release
+page. The contract is in [docs/updates.md](../docs/updates.md).
+
 Both copy directories must already exist. The runner resolves the inbox engine through
 GetSystemDirectoryW, validates with /QUIT, runs a list-only preview, copies, then runs a
 serial list-only convergence check. The serial verification avoids /MT directory totals that count traversal even on a native-zero pass. Absent defaults are /E /DCOPY:DAT /R:2 /W:5 /XJ. An explicit /S

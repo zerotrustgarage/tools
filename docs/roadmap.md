@@ -1,6 +1,6 @@
 # Roadmap: open work and recommended improvements
 
-Status as of October 23, 2026. This file lists what is not finished and what is recommended for
+Status as of October 23, 2026, with release rows updated November 30, 2026. This file lists what is not finished and what is recommended for
 ZTG Readout, ZTG Scanner, ZTG TFTP and the repository as a whole. The recommendations come from the work so
 far and from comparing both tools with established products in their categories (sources at the
 end). Each tool's own design and checks are in its folder (`readout/`, `scanner/`, `tftp/`); Scanner's
@@ -32,7 +32,7 @@ These actions were completed by the repository owner. New release workflows stil
 | # | Item | Priority | Status |
 | --- | --- | --- | --- |
 | R1 | Pull requests, branch protection and required CI on `main`; change control supports review of how these tools are shipped | High | **Done** (O11: `main` requires pull requests) |
-| R2 | Downloads page on ztg.sh with the signed installers, checksums and the browser version of Readout. This was the original goal and is not built | High | Open |
+| R2 | Downloads page on ztg.sh with the signed installers, checksums and the browser version of Readout | High | **Done for the releases** (November 30, 2026): ztg.sh links Readout 0.2.0, Scanner 0.7.0 and TFTP 0.3.0 with checksums, SBOMs and notices (`zerotrustgarage/ztg`). The browser version of Readout is not hosted by decision of the site's content rules |
 | R3 | One look: both tools use the ZTG palette from `design-tokens.json`; `scripts/ci/check-palette.mjs` fails CI on drift | Medium | **Done** |
 | R4 | Automated dependency updates with the 14-day cooldown (`.github/dependabot.yml`: npm, Cargo, Go modules, Actions) | Medium | **Done** (default branch is `main`) |
 | R5 | Retry `apt-get` when a mirror is mid-sync (`scripts/ci/apt-install.sh`) | Medium | **Done** |
@@ -40,7 +40,7 @@ These actions were completed by the repository owner. New release workflows stil
 | R7 | Public repository: every workflow runs on GitHub-hosted runners (free for public repositories, isolated from the organization's network); none may use the self-hosted pool (O8) | High | **Done** |
 | R8 | Real Windows in CI: the `windows-install` job installs the NSIS installer and the MSI on `windows-2025`, checks files, shortcut and registry, launches Readout (the window title proves the UI loaded) and opens a file, then uninstalls (`scripts/ci/test-installer-windows.ps1`) | High | **Done** |
 | R9 | Distinct application and tray icon assets using the ZTG palette and wordmark cursor; transparent backgrounds | Medium | **Built** for Scanner, Copy, TFTP and Readout. Scanner, TFTP and Readout consumers updated; Copy desktop consumers remain in its future slices |
-| R10 | Every tool must support Check for updates; shared version/release checks, safe browser handoff and CLI JSON status | High | **Built** for Scanner/Readout/TFTP UI and Scanner/TFTP CLI; shared Copy support ready, application action required when Copy ships. Automatic installation remains future work; `docs/updates.md` |
+| R10 | Every tool must support Check for updates; shared version/release checks, safe browser handoff and CLI JSON status | High | **Built** for Scanner/Readout/TFTP/Copy UI and Scanner/TFTP/Copy CLI (`ztg-copy check-updates [--json]`, desktop toolbar button; reports `unreleased` until the first `copy-v` release). Directory has an initial CLI that reports `unreleased` without a request until D8. Automatic installation remains future work; `docs/updates.md` |
 
 ## 3. ZTG Readout
 
@@ -50,7 +50,7 @@ These actions were completed by the repository owner. New release workflows stil
 | --- | --- | --- |
 | RD1 | Done by the owner (O7): interactive checks on real Windows by a person (title bar dragging and shadow, drag and drop from Explorer, the folder context menu, both themes). Installing, launching and opening a file run in CI (R8) | High |
 | RD2 | **Done**: signed Readout `v0.1.0` published October 22, 2026, with the setup EXE, checksums and notices. It uses the shared Azure Artifact Signing identity | High |
-| RD3 | Source ready, not released: `release-readout.yml` now builds the MSI from the signed exe, signs it through `scripts/signing/sign.mjs`, verifies it on Windows and attaches it with checksums and provenance. PR CI dry-runs the asset set unsigned and tests MSI install, repair, upgrade, refused downgrade, launch and uninstall (`docs/release-readiness-readout.md`). No signed Readout MSI exists until the owner runs the protected release; Intune and Group Policy deployment remain unverified | High |
+| RD3 | **Done**: signed Readout `v0.2.0` published November 30, 2026 (run 46469586102) with the Setup.exe, the MSI and the portable exe, checksums and notices; the signed MSI passed the release's Windows test. Intune and Group Policy deployment remain unverified | High |
 | RD4 | THIRD-PARTY-NOTICES.txt now carries a license text for every package: six Rust crates publish no license file, so `scripts/notices.mjs` uses the standard SPDX text of their license (`scripts/licenses/`), and a package with neither fails the build instead of warning | **Done** |
 | RD5 | **Done**: the browser-driven checks are the `readout/uitest/` suite (`npm run uitest --workspace @ztg-tools/readout` after a build), run by the `web-ui` job in `ci.yml` in headless Chromium against the built bundle, in both themes. It covers open and render, save round trip through a file handle, drag and drop, both dividers, folder mode and search, callouts, outline, mixed line endings, Copy as rich text, recent files, a CSP violation listener and the desktop title bar component (through a harness page). The real Windows title bar and window behavior are still checked only by the Windows jobs and the owner (O7) | Medium |
 
@@ -82,7 +82,7 @@ These actions were completed by the repository owner. New release workflows stil
 
 | # | Item | Priority | Status |
 | --- | --- | --- | --- |
-| SC1 | S4, packaging and trust: Authenticode signing, MSI, portable ZIP, SBOM, release workflow with provenance. Reuses `scripts/signing/` and Readout's MSI approach; CI checks reproducible unsigned EXEs and Windows portable/install/launch/repair/upgrade/uninstall | High | **Built and merged** (#3); O2/O3 complete. First signed Scanner release still needs a successful release run, using the shared `proudlock-signing` / `echowire-public` identity |
+| SC1 | S4, packaging and trust: Authenticode signing, MSI, portable ZIP, SBOM, release workflow with provenance | High | **Done**: signed Scanner `v0.7.0` published November 30, 2026 (run 46469572881) with the MSI, portable ZIP, SBOM, checksums and notices, using the shared `proudlock-signing` / `echowire-public` identity |
 | SC2 | S5, actions from results: SSH, RDP, Wake-on-LAN, ping and traceroute, saved favorites, compare two scans | High | **Built and merged** (#5); installed Windows clients, bounded diagnostics, explicit on-link wake, local inventory files |
 | SC3 | S6: macOS build, IPv6 neighbor discovery | Low | **IPv6 built; the macOS build is still open.** IPv6 neighbor discovery on the local link: Scanner never sweeps a prefix; it reads the system's IPv6 neighbor table (Windows `GetIpNetTable2`, Linux netlink, no privilege) for the links the targets are on, after one optional ICMPv6 echo to `ff02::1` (`Icmp6SendEcho2` on Windows, no raw socket; off in gentle mode), links neighbors to IPv4 devices by MAC address, and scans neighbors that match no IPv4 device as IPv6-only devices (same ports, limits and pacing, link-local zones handled, canonical `net/netip` text). Only link-local, unique local and the scanner's own on-link prefixes count as internal; other global addresses need `--allow-public`. JSON (`ipv6`, `ipv6_only`), CSV (`ipv6`), HTML, the desktop grid and the SC6 comparison carry the addresses; old files read unchanged. `--no-ipv6` and `--no-ipv6-ping`, plus two Settings switches. Scope limits: connection actions (Ping, SSH, RDP, Wake-on-LAN, Open with) stay IPv4; NetBIOS, LLMNR, SSDP, WS-Discovery and SNMP are not used over IPv6; mDNS or WS-Discovery replies do not link addresses (only the MAC does). Not yet validated on real Windows or a real dual-stack LAN (the table layout, `Icmp6SendEcho2` and multicast answers are tested with constructed bytes and fakes). macOS (ARP through the routing socket, and the IPv6 table there) is not built |
 | SC4 | Owner Windows checks are recorded complete (O7); native Windows CI covers install and launch. New S5 SSH/RDP console handoff, the unsaved-close dialog and physical Wake-on-LAN need focused Windows/LAN checks | High | Open for new S5 checks |
@@ -123,12 +123,14 @@ dnsmasq, Open TFTP Server, their CVE history and the gaps across them) is in
 | TF2 | T1: protocol engine, read-only server, client, scope guard, limits, name policy, audit log, fuzzing, interop tests, `tftp.yml` | High | Merged |
 | TF3 | T2: drop box uploads and findings on collected configs | High | Merged |
 | TF4 | T3: Windows desktop app; palette enforcement, lifecycle and UI tests | Medium | Merged |
-| TF5 | T4 service mode and T5 packaging and signing (reuses Scanner's S4 work, SC1) | Medium | Merged; first production signing/publication run remains |
+| TF5 | T4 service mode and T5 packaging and signing (reuses Scanner's S4 work, SC1) | Medium | **Done**: signed TFTP `v0.3.0` published November 30, 2026 (run 46469578757) with the MSI, portable ZIP, SBOM, checksums and notices |
 
 ## 6. ZTG Directory
 
-D1 is in development: a read-only Windows LDAP engine and CLI, portable fake tests and path-filtered CI.
-Live Samba and Windows Server 2025 acceptance remains open (`directory/docs/validation.md`).
+D1 to D3 are merged as source (D2 in PR #37 and D3 in PR #38, November 23, 2026): the read-only LDAP engine and
+CLI, AD sign-in and planned, recorded changes in the CLI and the desktop console, and the Microsoft 365 mirror pane
+with Sync now. Nothing has run against a domain controller or a test tenant: live Samba and Windows Server 2025
+acceptance remains open (`directory/docs/validation.md`).
 The workflows and ideas, with priorities and slices, are in `directory/docs/runbook.md`;
 slices D1 to D8 and the owner's open questions (Q1 to Q16) are in `directory/docs/design.md`.
 
@@ -136,7 +138,7 @@ slices D1 to D8 and the owner's open questions (Q1 to Q16) are in `directory/doc
 | --- | --- | --- | --- |
 | DR1 | Owner decisions Q1 to Q9 (host, stack, Exchange Online method, approvals, console location, RADIUS, certificate storage, test estate, release timing) | High | Open |
 | DR2 | D1, read-only engine and CLI with signed and sealed LDAP | High | In development; live lab validation pending |
-| DR6 | D2, AD changes as the signed-in account: sign-in (Kerberos-only bind check, roles, Duo and RADIUS, credential prompt, encrypted session credential), Windows LDAP writes, plans with rights preview, Tier 0 fence and bulk cap, apply with verification, hash-chained change records, templates, console service with demo, setup and live modes, CLI change commands | High | Engine, console service and CLI built and tested on Linux and in Windows unit tests; desktop window in progress; DC lab checks pending (`directory/docs/validation.md`) |
+| DR6 | D2, AD changes as the signed-in account: sign-in (Kerberos-only bind check, roles, Duo and RADIUS, credential prompt, encrypted session credential), Windows LDAP writes, plans with rights preview, Tier 0 fence and bulk cap, apply with verification, hash-chained change records, templates, console service with demo, setup and live modes, CLI change commands | High | Merged (PR #37): engine, console service, CLI and the desktop console, tested on Linux, in Windows unit tests and by the console UI test; DC lab checks pending (`directory/docs/validation.md`). D3 (Microsoft 365 mirror, Sync now, delegated sign-in) merged in PR #38; test tenant checks pending |
 | DR4 | Owner decisions (November 23, 2026): AD writes are the next slice (D2, AD changes as the technician), Microsoft 365 moves to D3 and later slices to D4 to D8; the tool runs installed on a DC or other server, or from a technician's workstation like RSAT tools with their own delegated rights; new questions Q17 (Microsoft 365 sign-in from a workstation) and Q18 (workstation change records) | High | Design updated; D2 starts after the D1 lab evidence is reviewed |
 | DR5 | Owner decision (November 23, 2026): the app requires a sign-in with an AD account checked by a DC, by the customer's method (Kerberos, smart card, RADIUS second factor), and acts with that account's rights; roles from AD groups, idle lock, sign-in records (design 6.5, runbook R120 to R128); Q19 to Q21 answered (scheduled work in the service; every step gated by the requester's own rights; MFA from what the customer runs, chiefly Duo through its Authentication Proxy); Q22 open | High | Design updated; built in D2 and D6 |
 | DR3 | Feature review (November 2026, `directory/docs/research.md` section 8): runbook ideas R47 to R117 for search, the object page (lifecycle timeline, attribute and membership history), editing and bulk changes, onboarding, offboarding gaps, urgent leavers, access reviews, sync status, hygiene (changes made outside the tool, Kerberos RC4 readiness, Entra Password Protection) and reports; owner decisions Q10 to Q16 | High | Proposed; awaiting owner review |

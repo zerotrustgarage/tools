@@ -20,12 +20,13 @@ The Microsoft 365 side runs through an app registration in the customer's own te
 the permissions of the features in use; the on-premises side through a group managed service account with
 rights on the chosen OUs only.
 
-Status: D1 in development. The initial Go engine and CLI support read-only AD lookups using the current
-Windows identity. Live Samba and Windows Server 2025 validation is still required. AD writes made as the technician
-(create, edit, move, groups, unlock, password reset, delete and restore) and the desktop console are the next
-slice, D2; Microsoft 365, workflows, service and installer follow (design section 12).
+Status: D1 to D3 in development, merged as source. The engine and CLI look up AD as the current Windows identity
+(D1); the desktop console and the CLI sign in with an AD account and make planned, recorded changes as that account
+(D2); the console shows the Microsoft 365 mirror pane and **Sync now** (D3). Nothing has run against a domain
+controller or a Microsoft 365 test tenant yet: the D1 and D2 lab checks in [docs/validation.md](docs/validation.md)
+are open. Workflows, the service and the installer follow (design section 12).
 
-## Build and use the D1 CLI
+## Build and use the CLI
 
 Use the repository's pinned Go toolchain (Go 1.26.10). From `directory/`:
 
@@ -47,7 +48,8 @@ name. These PowerShell examples use an isolated example domain:
 ```
 
 LDAP uses Negotiate with signing and sealing; `--ldaps` selects TLS with Windows certificate validation.
-There are no credential flags, write commands or background connections. Linux can run tests, help and
+Lookups use the current Windows identity. Change commands (D2) ask for the password at a console prompt; no
+password or other secret is accepted as a flag, and there are no background connections. Linux can run tests, help and
 release status; live LDAP requires Windows. Search text is escaped as a value, never executed as an LDAP filter.
 `--timeout` limits native network waits. Negotiate binding uses Microsoft's synchronous API with a timeout
 per response roundtrip, so it is not a strict total bind deadline. Manual cancellation is observed after
@@ -66,7 +68,7 @@ concurrent directory changes can affect the values returned.
 `check-updates` currently reports `unreleased` locally. It makes no network request and does not establish
 that a build is up to date. The shared release checker source is vendored for D8, when `directory-v` selection
 and the signed installer contract are added. See [docs/validation.md](docs/validation.md) for the lab checks
-and open decisions before continuing to D2.
+and open decisions.
 
 ## The desktop console (D2, in development)
 

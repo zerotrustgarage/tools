@@ -101,7 +101,28 @@ jobs:
       - run: cd out/tftp-release && sha256sum --check --strict build.sha256
       - run: scripts/ci/apt-install.sh wixl msitools osslsigncode openjdk-17-jre-headless zip
       - run: node scripts/signing/sign.mjs check
-      - name: Sign executables, package MSI, sign MSI
+      # One of two steps that get the tools-signing client secret (the other is "Sign the MSI");
+      # both run only scripts/signing/sign.mjs, as in release-readout.yml. With no secret
+      # configured, signing uses the job's GitHub OIDC token, which id-token: write makes
+      # available job-wide.
+      - name: Sign the executables
+        env:
+          AZURE_SIGNING_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID || secrets.AZURE_SIGNING_TENANT_ID }}
+          AZURE_SIGNING_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID || secrets.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_SIGNING_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          ZTG_SIGN_NAME: ZTG TFTP
+          ZTG_SIGN_URL: https://ztg.sh
+        run: |
+          set -euo pipefail
+          node scripts/signing/sign.mjs sign out/tftp-release/ZTGTFTP.exe
+          node scripts/signing/sign.mjs sign out/tftp-release/ztg-tftp.exe
+      # No credential is in scope here: wixl, msitools and the repository's sequence.py package
+      # the already signed executables.
+      - name: Build the MSI from the signed executables
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: tftp/installer/build-msi.sh out/tftp-release "$VERSION" "dist/ZTG-TFTP-$VERSION-x64.msi"
+      - name: Sign the MSI
         env:
           AZURE_SIGNING_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID || secrets.AZURE_SIGNING_TENANT_ID }}
           AZURE_SIGNING_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID || secrets.AZURE_SIGNING_CLIENT_ID }}
@@ -109,12 +130,7 @@ jobs:
           ZTG_SIGN_NAME: ZTG TFTP
           ZTG_SIGN_URL: https://ztg.sh
           VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          node scripts/signing/sign.mjs sign out/tftp-release/ZTGTFTP.exe
-          node scripts/signing/sign.mjs sign out/tftp-release/ztg-tftp.exe
-          tftp/installer/build-msi.sh out/tftp-release "$VERSION" "dist/ZTG-TFTP-$VERSION-x64.msi"
-          node scripts/signing/sign.mjs sign "dist/ZTG-TFTP-$VERSION-x64.msi"
+        run: node scripts/signing/sign.mjs sign "dist/ZTG-TFTP-$VERSION-x64.msi"
       - name: Verify without credentials and assemble downloads
         env:
           VERSION: ${{ needs.build.outputs.version }}
@@ -125,6 +141,11 @@ jobs:
           node scripts/signing/sign.mjs verify "dist/ZTG-TFTP-$VERSION-x64.msi"
           tftp/installer/portable.sh out/tftp-release "dist/ZTG-TFTP-$VERSION-x64-portable.zip"
           cp out/tftp-release/tftp.cdx.json out/tftp-release/THIRD-PARTY-NOTICES.txt dist/
+          # Exactly this set ships; the update checker needs the MSI under this name next to
+          # SHA256SUMS.txt (docs/updates.md), and nothing unexpected may ride along.
+          expected=$(printf '%s\n' "ZTG-TFTP-$VERSION-x64.msi" "ZTG-TFTP-$VERSION-x64-portable.zip" \
+            tftp.cdx.json THIRD-PARTY-NOTICES.txt | LC_ALL=C sort)
+          [ "$(ls -A dist | LC_ALL=C sort)" = "$expected" ] || { echo 'Unexpected download set:'; ls -A dist; exit 1; }
           (cd dist && sha256sum * > SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -155,6 +176,15 @@ jobs:
           -Msi "dist/ZTG-TFTP-$env:VERSION-x64.msi"
           -Portable "dist/ZTG-TFTP-$env:VERSION-x64-portable.zip"
           -Version $env:VERSION -RequireSignatures
+      # test-windows.ps1 points at these logs when an install, repair or removal fails, as
+      # tftp.yml does; this job holds no signing identity.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tftp-release-msi-logs
+          path: ${{ runner.temp }}/tftp-msi-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   publish:
     timeout-minutes: 10
