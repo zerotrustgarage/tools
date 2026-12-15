@@ -6,7 +6,8 @@ approved-image verification, Scanner allowlist import and JSON Lines audit recor
 [docs/design.md](docs/design.md) and the research behind it in [docs/research.md](docs/research.md).
 
 TFTP has no authentication or encryption. Use it only on networks you control, never for CUI, and prefer SCP,
-SFTP or HTTPS wherever the device supports them. A source allowlist restricts network access; it does not identify
+SFTP or HTTPS wherever the device supports them. FTP mode (below) exists for devices that cannot use TFTP; it is
+cleartext too, password included. A source allowlist restricts network access; it does not identify
 a user.
 
 ## Build
@@ -50,12 +51,33 @@ Defaults:
 - Sources must match the bound interface subnets, or the explicit comma-separated `--allow` CIDRs. Other sources
   get no response. Interface scope and source subnets are a snapshot taken at session startup.
 - Port 69 normally needs `CAP_NET_BIND_SERVICE` on Linux. Use a high `--port` for unprivileged testing. Windows
-  Firewall must permit inbound UDP for the executable on the intended private network; the CLI changes no firewall rules.
+  Firewall must permit inbound UDP (TCP for FTP mode) for the executable on the intended private network; the CLI
+  changes no firewall rules.
 - Served files open through `os.Root`, after a portable name policy. Escaping symlinks, traversal, alternate data
   streams, reserved device names and non-regular files are refused. `--ignore-case` permits case-insensitive lookup
   but refuses ambiguous matches. A leading slash is removed and backslashes become slashes for PXE clients.
 - Downloads commit only when complete and never overwrite an existing local destination. Temporary downloads use
   owner-only Unix permissions. The destination filesystem must support hard links for the atomic commit.
+
+## FTP mode
+
+For a device that cannot use TFTP, such as a FortiGate in FIPS-CC mode (`execute restore image ftp`), a session can
+serve FTP instead. It is cleartext: the password and every file cross the network unencrypted. Use it only on an
+isolated management link, never for CUI, and only when the device offers no encrypted option. Each session needs an
+explicit acceptance of that risk, and the audit's first record names the account that accepted it.
+
+```sh
+ztg-tftp serve --protocol ftp --accept-cleartext --bind 192.168.1.10 --allow 192.168.1.99/32 ./images
+ztg-tftp serve --protocol ftp --accept-cleartext --passive-ports 50000-50100 --upload ./collected ./images
+```
+
+The session prints a one-time user and password; type them into the device, for example
+`execute restore image ftp FGT_100F-v7.6.4.out 192.168.1.10 ztg-ab3k9q <password>`. They exist only in memory and
+stop working when the session ends. FTP listens on TCP 21 unless `--port` says otherwise. Everything else works as
+in TFTP mode: read-only root, allowlist, time box, optional private drop box for `STOR`, approved-image manifests and
+audit records. Deleting, renaming and creating anything is refused. Active mode connects only back to the client's
+own address. FTPS is not offered (FortiOS cannot use it), and FTP mode does not run as a service. See
+[docs/design.md](docs/design.md) section 16 for the details and section 11 for the CMMC implications.
 
 Every request produces a completion or refusal audit record. Refusals are capped at ten records per source per
 second, with suppressed counts on the next permitted record or at shutdown. A failed audit write stops the session.
@@ -190,7 +212,7 @@ TLS syslog/Event Log forwarding, exact path remaps and per-MAC filename template
 executables, then signs the desktop app, CLI and MSI in the existing `tools-signing` environment.
 The release job tests signed packages on Windows before publishing attested downloads. Releases
 include an x64 MSI, portable ZIP, CycloneDX SBOM, third-party license texts and SHA-256 sums.
-The MSI adds inbound UDP program rules on Domain and Private profiles only and removes them on
+The MSI adds inbound UDP (TFTP) and TCP (FTP mode) program rules on Domain and Private profiles only and removes them on
 uninstall. It installs no service. The portable ZIP changes no firewall settings.
 Signing and publication run only by a manual workflow dispatch from main, subject to the signing
 environment's configured approvals. Local and pull-request binaries remain unsigned.

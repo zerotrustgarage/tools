@@ -82,42 +82,8 @@ func (s *Store) readOriginal(name string) (*os.File, error) {
 	if e != nil {
 		return nil, e
 	}
-	if s.FoldCase {
-		parts := strings.Split(n, "/")
-		dir := "."
-		for i, part := range parts {
-			f, e := s.root.OpenFile(dir, os.O_RDONLY|nonblock, 0)
-			if e != nil {
-				return nil, e
-			}
-			match := ""
-			for {
-				entries, err := f.ReadDir(256)
-				if err != nil && err != io.EOF {
-					f.Close()
-					return nil, err
-				}
-				for _, entry := range entries {
-					if strings.EqualFold(entry.Name(), part) {
-						if match != "" {
-							f.Close()
-							return nil, errors.New("ambiguous name")
-						}
-						match = entry.Name()
-					}
-				}
-				if err == io.EOF {
-					break
-				}
-			}
-			f.Close()
-			if match == "" {
-				return nil, os.ErrNotExist
-			}
-			parts[i] = match
-			dir = strings.Join(parts[:i+1], "/")
-		}
-		n = strings.Join(parts, "/")
+	if n, e = s.fold(n); e != nil {
+		return nil, e
 	}
 	// Stat before Open avoids blocking on a FIFO. Open and Stat again to reject a
 	// changed target; os.Root enforces containment on both operations.
@@ -142,4 +108,48 @@ func (s *Store) readOriginal(name string) (*os.File, error) {
 		return nil, e
 	}
 	return f, nil
+}
+
+// fold maps a policy-checked name to the on-disk spelling when case folding is on, refusing names
+// that match more than one entry in a directory.
+func (s *Store) fold(n string) (string, error) {
+	if !s.FoldCase {
+		return n, nil
+	}
+	parts := strings.Split(n, "/")
+	dir := "."
+	for i, part := range parts {
+		f, e := s.root.OpenFile(dir, os.O_RDONLY|nonblock, 0)
+		if e != nil {
+			return "", e
+		}
+		match := ""
+		for {
+			entries, err := f.ReadDir(256)
+			if err != nil && err != io.EOF {
+				f.Close()
+				return "", err
+			}
+			for _, entry := range entries {
+				if strings.EqualFold(entry.Name(), part) {
+					if match != "" {
+						f.Close()
+						return "", errors.New("ambiguous name")
+					}
+					match = entry.Name()
+				}
+			}
+			if err == io.EOF {
+				break
+			}
+		}
+		f.Close()
+		if match == "" {
+			return "", os.ErrNotExist
+		}
+		parts[i] = match
+		dir = strings.Join(parts[:i+1], "/")
+	}
+	n = strings.Join(parts, "/")
+	return n, nil
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep UpgradeCode and component GUIDs stable across releases. No service or driver is installed. Firewall rules permit inbound UDP
-     for installed programs on Domain and Private profiles only. -->
+     (TFTP) and TCP (FTP mode) for installed programs on Domain and Private profiles only. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="ZTG TFTP" Language="1033" Version="$(var.Version)"
            Manufacturer="Proudlock Technology LLC" UpgradeCode="2d294294-f960-438e-b2e5-630135cb8881">

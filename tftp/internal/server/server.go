@@ -36,6 +36,14 @@ type Config struct {
 	Audit                             io.Writer
 	OnRecord                          func(audit.Record)
 	OnProgress                        func(audit.Record)
+
+	// Protocol is TFTP (the default) or FTP. FTP sessions need one-time credentials, an explicit
+	// acceptance of cleartext transfer, and optionally a passive port range (design section 16).
+	Protocol               string
+	User, Password         string
+	AcceptCleartext        bool
+	AcceptedBy             string
+	PassiveMin, PassiveMax int
 }
 type Server struct {
 	config    Config
@@ -45,6 +53,7 @@ type Server struct {
 	guard     *policy.Guard
 	id        string
 	listeners []*listener
+	tcp       []*net.TCPListener
 	cancel    context.CancelFunc
 	done      chan struct{}
 	wg        sync.WaitGroup
@@ -151,6 +160,18 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 	if c.Audit == nil {
 		return nil, errors.New("audit output is required")
 	}
+	switch c.Protocol {
+	case "":
+		c.Protocol = TFTP
+	case TFTP, FTP:
+	default:
+		return nil, errors.New("protocol must be tftp or ftp")
+	}
+	if c.Protocol == FTP {
+		if e := (&Server{config: c}).validateFTP(service); e != nil {
+			return nil, e
+		}
+	}
 	if e := ValidateRules(c.Remap, c.Templates); e != nil {
 		return nil, e
 	}
@@ -196,33 +217,58 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 		}
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &Server{config: c, store: root, drop: drop, guard: policy.New(), log: audit.New(c.Audit), id: ID(), cancel: cancel, done: make(chan struct{}), ctx: ctx, deadline: time.Now().Add(c.Duration)}
+	label := audit.TFTP
+	if c.Protocol == FTP {
+		label = audit.FTP
+	}
+	s := &Server{config: c, store: root, drop: drop, guard: policy.New(), log: audit.Labeled(c.Audit, label), id: ID(), cancel: cancel, done: make(chan struct{}), ctx: ctx, deadline: time.Now().Add(c.Duration)}
 	if c.Duration > 0 {
 		s.timer = time.AfterFunc(c.Duration, cancel)
 	} else {
 		s.deadline = time.Time{}
 	}
-	for _, a := range addrs {
-		conn, e := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, uint16(c.Port))))
-		if e != nil {
-			for _, l := range s.listeners {
-				l.conn.Close()
-			}
-			root.Close()
-			if drop != nil {
-				drop.Close()
-			}
-			if s.timer != nil {
-				s.timer.Stop()
-			}
-			cancel()
-			return nil, e
+	fail := func(e error) (*Server, error) {
+		for _, l := range s.listeners {
+			l.conn.Close()
 		}
-		s.listeners = append(s.listeners, &listener{conn: conn, peers: map[netip.AddrPort]*transport{}})
+		root.Close()
+		if drop != nil {
+			drop.Close()
+		}
+		if s.timer != nil {
+			s.timer.Stop()
+		}
+		cancel()
+		return nil, e
 	}
-	for _, l := range s.listeners {
-		s.wg.Add(1)
-		go s.listen(ctx, l)
+	if c.Protocol == FTP {
+		if e = s.listenFTP(addrs); e != nil {
+			return fail(e)
+		}
+		// The acceptance is the first record, so an exported audit shows who took the risk.
+		s.record(audit.Record{Session: s.id, Transfer: ID(), Op: "session", Result: "complete", Reason: "cleartext-risk-accepted", Options: map[string]string{"protocol": FTP, "accepted_by": c.AcceptedBy, "user": c.User}})
+		if e = s.log.Err(); e != nil {
+			for _, l := range s.tcp {
+				l.Close()
+			}
+			return fail(e)
+		}
+		for _, l := range s.tcp {
+			s.wg.Add(1)
+			go s.acceptFTP(ctx, l)
+		}
+	} else {
+		for _, a := range addrs {
+			conn, e := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, uint16(c.Port))))
+			if e != nil {
+				return fail(e)
+			}
+			s.listeners = append(s.listeners, &listener{conn: conn, peers: map[netip.AddrPort]*transport{}})
+		}
+		for _, l := range s.listeners {
+			s.wg.Add(1)
+			go s.listen(ctx, l)
+		}
 	}
 	go func() {
 		<-ctx.Done()
@@ -231,6 +277,9 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 			s.timer.Stop()
 		}
 		s.mu.Unlock()
+		for _, l := range s.tcp {
+			l.Close()
+		}
 		for _, l := range s.listeners {
 			l.conn.Close()
 			l.mu.Lock()
@@ -263,7 +312,19 @@ func (s *Server) Addresses() []string {
 	for _, l := range s.listeners {
 		out = append(out, l.conn.LocalAddr().String())
 	}
+	for _, l := range s.tcp {
+		out = append(out, l.Addr().String())
+	}
 	return out
+}
+
+// Protocol reports the protocol this session serves; Label is the text its audit records carry.
+func (s *Server) Protocol() string { return s.config.Protocol }
+func (s *Server) Label() string {
+	if s.config.Protocol == FTP {
+		return audit.FTP
+	}
+	return audit.TFTP
 }
 
 // Extend adds time to a running interactive session. Expired sessions cannot restart.

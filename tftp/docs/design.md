@@ -1,6 +1,7 @@
 # ZTG TFTP: design
 
-Status (October 22, 2026): T1 and T2 merged. T3 to T5 and the approved T6 features are implemented. The market research is in [research.md](research.md);
+Status (December 15, 2026): T1 and T2 merged. T3 to T5 and the approved T6 features are implemented. T7 (FTP mode,
+section 16) is implemented and in review; T8 (HTTPS) and T9 (SCP) are planned (section 17). The market research is in [research.md](research.md);
 section numbers below refer to that document as "R" (R5 is its list of gaps).
 
 ## 1. Purpose
@@ -31,11 +32,15 @@ These are requirements, not preferences. Each answers a failure in R3 and R4.
    SHA-256, duration, outcome. File contents and anything a finding detects as a secret are never logged.
 7. Honest about the protocol. TFTP has no authentication and no encryption. The allowlist is access control, not
    identity. The tool says so in its help, its GUI and its audit records, and does not imply it can carry CUI.
+   FTP mode (section 16) sends its password and files in cleartext. It says so before a session can start, needs an
+   explicit acceptance of that risk for each session, and records who accepted it.
 8. Memory-safe and fuzzed. Go, with native fuzz targets on every decoder that unauthenticated packets reach.
 9. Clean room and few dependencies. Written from the RFCs. Standard library first; `golang.org/x/sys` and
    `golang.org/x/net` where the platform requires them; Wails for the desktop app, as in ZTG Scanner.
 10. One job. No DHCP, DNS, SNTP or syslog server bundled (R3, Tftpd64): a rogue DHCP server on a client LAN is an
-    outage, and every extra listener is attack surface.
+    outage, and every extra listener is attack surface. FTP mode is not a bundled service: it is the same job (move
+    a file to or from a device) for devices that cannot use TFTP, and a session serves TFTP or FTP, never both
+    (owner decision, section 17).
 
 ## 3. Protocol support
 
@@ -207,6 +212,13 @@ them, and TFTP itself cannot meet SC.L2-3.13.8.
 | AC.L1-3.1.1 | Source allowlist (network-level restriction, not authentication) |
 | SI.L1-3.14.1 | Firmware delivery recorded with SHA-256, so an upgrade can be tied to an exact image |
 
+FTP mode cannot meet SC.L2-3.13.8 either, and because its one-time password crosses the network in cleartext, it
+conflicts with IA.L2-3.5.10 (transmit only cryptographically protected passwords). Use it only for files that are not
+CUI, on an isolated management link, when the device offers no encrypted option. Treat each use as a documented risk
+acceptance: the audit's first record names the account that accepted it, and an organization that uses FTP mode
+inside its assessment scope should say so in its SSP or POA&M. The one-time credential limits the exposure to one
+session; it does not make the password protected.
+
 ## 12. Testing
 
 - Transfer state machines under a simulated transport: loss, duplication, reordering, delay, the Sorcerer's Apprentice
@@ -218,6 +230,10 @@ them, and TFTP itself cannot meet SC.L2-3.13.8.
 - Amplification test: bytes sent per spoofed RRQ, with and without options, stay under the section 6 bound.
 - Interoperability in CI against curl (`tftp://`, `--tftp-blksize`, `--tftp-no-options`) and the tftp-hpa and atftp
   clients where the runner has them, as ZTG Scanner tests SNMPv3 against net-snmp.
+- FTP mode (T7): fuzz targets for the control-line parser and the PORT and EPRT address parsers; session tests over
+  real sockets for login, lockout, navigation, listings, downloads in both types, refused change commands, uploads to
+  the drop box and the size cap, the allowlist, active-mode restrictions and session end; curl interoperability over
+  EPSV, PASV and active mode; and checks that no password reaches the audit log.
 
 ## 13. Slices
 
@@ -229,6 +245,9 @@ them, and TFTP itself cannot meet SC.L2-3.13.8.
 | T4 | Service mode: Windows service and systemd unit, JSON configuration file with reload, syslog (RFC 5424, TCP with TLS) and Windows Event Log forwarding, path remap rules, per-MAC templated files for phone provisioning | Implemented |
 | T5 | Packaging and trust: Authenticode signing through `scripts/signing/`, MSI with the scoped firewall rule, portable ZIP, SBOM, `release-tftp.yml` with provenance attestation | Implemented |
 | T6 | Approved-image SHA-256 manifests and Scanner JSON allowlist import. HTTP boot and ProxyDHCP are deferred by owner decision. | Implemented |
+| T7 | FTP server mode (section 16): protocol switch in the CLI and desktop app, one-time credentials, cleartext risk acceptance, TCP firewall rules | Implemented; in review |
+| T8 | HTTPS server mode for devices that download images from a URL (FortiOS `execute restore image url`), per-session certificate, standard library only | Planned (section 17) |
+| T9 | SCP server mode, which also covers configuration restore; needs `golang.org/x/crypto/ssh`, justified when the slice starts | Planned (section 17) |
 
 Each slice is reviewed before the next starts.
 
@@ -251,7 +270,10 @@ reserve free space across concurrent transfers. The findings parser is bounded a
 - Nonstandard authentication or encryption bolted onto TFTP. Clients would not support it. Where a device supports
   SCP, SFTP or HTTPS, the technician should use that instead, and the documentation says so.
 - Internet-facing service, and any use with CUI.
-- Credential storage of any kind.
+- Credential storage of any kind. FTP mode's one-time credentials live only in memory for one session.
+- FTP in service mode: an unattended FTP server would need a stored password.
+- FTPS: FortiOS, the device that prompted FTP mode, offers no FTPS option (section 17), and FTPS would not change
+  the IA.L2-3.5.10 finding for devices that cannot use it.
 - Cloud reporting. Audit logs and collected files stay where the technician puts them.
 
 ## 15. Owner decisions (October 22, 2026)
@@ -264,3 +286,70 @@ reserve free space across concurrent transfers. The findings parser is bounded a
 
 T6 now includes only the approved-image manifest and Scanner import. The implementation uses
 immutable verified snapshots so a served file cannot change between digest approval and transfer.
+
+## 16. FTP mode (T7)
+
+A session serves TFTP or FTP; the technician chooses before starting (`serve --protocol ftp`, or the Protocol
+selector in the desktop app). FTP mode is for devices that cannot use TFTP, such as a FortiGate in FIPS-CC mode
+(section 17). Written from RFC 959, RFC 2428, RFC 2577 and RFC 3659; no code from other FTP servers.
+
+What it shares with TFTP: the scope guard and allowlist (principle 3: a source outside it gets its connection
+closed with no banner), the read-only root through `os.Root` and the name policy, approved-image manifests, the
+private drop box and its caps, findings and change status on uploads, the time-boxed session with Extend, the
+per-source connection and refusal limits (section 6) and the audit log.
+
+Start conditions:
+
+- Explicit risk acceptance for each session: `--accept-cleartext` in the CLI, or a checkbox in the desktop app that is
+  cleared after every start. Without it the session does not start, and the warning says why.
+- One-time credentials: a user name (`ztg-` and six characters) and a 20-character password (about 116 bits) from
+  `crypto/rand`, generated at start, shown to the technician, held only in memory, and refused once the session ends.
+  Neither is ever written to disk or to the audit log. A device that takes the password on its command line (FortiOS
+  does) may keep it in its own CLI history; it stops working when the session ends.
+- Interactive only: service mode refuses FTP.
+
+Protocol behavior:
+
+| Area | Behavior |
+| --- | --- |
+| Login | `USER` and `PASS` compared as SHA-256 digests in constant time; one second delay after a failure; the connection closes after three failures; 60 seconds to log in |
+| Transfers | `RETR` from the served root; `STOR` only into the drop box (never the served root, never an overwrite), refused when uploads are off. `TYPE A` is accepted but files are sent unchanged (no line-ending translation), as firmware needs. Stream mode and file structure only; no resume (`REST` other than 0) |
+| Listings | `LIST` and `NLST` show regular files and folders only; links, devices and names the policy refuses are hidden. With a manifest, only approved files and the folders that lead to them exist |
+| Navigation | `CWD`, `CDUP` and `PWD` within the served root; `..` never climbs above it |
+| Change commands | `DELE`, `RMD`, `MKD`, `RNFR`, `RNTO`, `APPE`, `STOU` and `SITE` are refused and audited |
+| Data connections | Passive (`PASV`, `EPSV`) on the control connection's local address, optionally from a fixed port range (`--passive-ports`) for firewalls; the data peer must be the control peer's IP. Active (`PORT`, `EPRT`) only to the control peer's own IP and a port of 1024 or more (RFC 2577), so the server cannot be used to reach a third host |
+| Encryption | None. `AUTH TLS` and the other RFC 2228 and RFC 4217 commands answer 502 |
+| Limits | 1100-byte control lines, five minutes idle, 30 seconds to open a data connection, 60 seconds idle on one; session end closes every connection with 421 |
+
+Audit: the first record is the acceptance (`op` `session`, `reason` `cleartext-risk-accepted`, with the accepting
+account and the one-time user name). Logins, transfers, listings, refused change commands and refused active-mode
+addresses are recorded; navigation and status commands are not. Every record carries the FTP protocol label
+("cleartext; credentials and files are not encrypted; never use for CUI").
+
+Windows firewall: the MSI adds an inbound TCP program rule beside each existing UDP rule, on the Domain and Private
+profiles only. The UDP rule keeps its original name, so older uninstallers still remove it.
+
+## 17. Owner decisions (December 15, 2026)
+
+The owner asked for a way to send a firmware image to FortiGate appliances in FIPS-CC mode, where TFTP is not
+available, and chose:
+
+- Alternate protocols inside ZTG TFTP rather than a separate tool, one protocol per session.
+- FTP mode with a clear cleartext warning and an explicit acceptance of the risk (T7, this slice).
+- HTTPS mode (T8) and SCP mode (T9), each a later slice reviewed on its own.
+- One-time session credentials for every protocol that signs in.
+
+Research behind the choice (December 15, 2026). The FortiOS 8.0.0 CLI reference lists `ftp`, `tftp`, `scp`, `url`
+(HTTP or HTTPS, with an optional client certificate for mutual TLS), `usb`, `management-station` and `flash` as
+sources for `execute restore image`, and `ftp`, `scp`, `tftp` and `usb` for `execute restore config`. It lists no
+SFTP or FTPS option for either; `sftp` appears only for configuration backup. HTTPS and SCP are therefore the
+encrypted ways to deliver an image to FortiOS. The Fortinet documents reviewed (the `config system fips-cc`
+reference and the FIPS-CC enablement article) do not list which transfer protocols FIPS-CC mode disables; the
+statement that TFTP is unavailable comes from the owner's devices. Before relying on it in an SSP, confirm on the
+device with `execute restore image ?`, which lists the sources that build accepts.
+
+Sources: FortiOS 8.0.0 CLI reference, `execute restore` and `execute backup`
+(docs.fortinet.com/document/fortigate/8.0.0/cli-reference/150608926/execute-restore and
+docs.fortinet.com/document/fortigate/8.0.0/cli-reference/229031989/execute-backup); `config system fips-cc`
+(docs.fortinet.com/document/fortigate/7.2.4/cli-reference/118620/config-system-fips-cc); Fortinet Community,
+"Technical Tip: How to enable FIPS-CC mode" (community.fortinet.com/fortigate-3/technical-tip-how-to-enable-fips-cc-mode-98314).

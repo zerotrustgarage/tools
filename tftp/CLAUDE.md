@@ -1,6 +1,8 @@
 # CLAUDE.md (tftp)
 
-ZTG TFTP, a TFTP server and client for technicians, in Go. Status: T1 and T2 merged; desktop, service and release packaging implemented. Repository-wide
+ZTG TFTP, a TFTP server and client for technicians, in Go, with an FTP server mode for devices that cannot use TFTP.
+Status: T1 and T2 merged; desktop, service and release packaging implemented; T7 (FTP mode) implemented and in review;
+T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
 conventions (one folder per tool, GitHub-hosted runners, actions pinned by SHA, dependencies public for at least 14
 days) are in the root README.
 
@@ -15,13 +17,15 @@ Read `docs/design.md` before changing anything here, and `docs/research.md` for 
 4. Time-boxed sessions by default; running indefinitely is a service-mode configuration setting only.
 5. Bounded: retransmission, concurrency, rate, upload size and unverified-peer limits on by default (design section 6).
 6. Every request, served or refused, gets an audit record. Never log file contents or detected secret values.
-7. TFTP has no authentication or encryption. Never imply otherwise in help text, UI or docs; it must not carry CUI.
+7. TFTP has no authentication or encryption, and FTP mode is cleartext, password included. Never imply otherwise in
+   help text, UI or docs; neither may carry CUI. FTP needs an explicit per-session risk acceptance and one-time
+   credentials that are never stored or logged, and it never runs as a service.
 8. Every decoder reachable by unauthenticated packets has a fuzz target.
 9. Clean room: written from the RFCs; no code from other TFTP servers.
-10. One job: no bundled DHCP, DNS, SNTP or syslog server.
+10. One job: no bundled DHCP, DNS, SNTP or syslog server. FTP mode replaces TFTP for a session; it never runs beside it.
 
 Dependencies: standard library first; justify each new one in the commit message. Writing style: no em dashes.
-Slices (T1 to T6) are built one at a time, each reviewed before the next starts.
+Slices (T1 to T9) are built one at a time, each reviewed before the next starts.
 
 ## Checks
 

@@ -113,7 +113,7 @@ is what makes Scanner easy to approve in client and CMMC environments.
 
 ## 5. ZTG TFTP
 
-T1 to T5 and the two approved T6 features are merged. The research behind it (Tftpd64, SolarWinds TFTP Server, tftpd-hpa, atftpd,
+T1 to T5 and the two approved T6 features are merged. T7 (FTP mode) is in review. The research behind it (Tftpd64, SolarWinds TFTP Server, tftpd-hpa, atftpd,
 dnsmasq, Open TFTP Server, their CVE history and the gaps across them) is in
 `tftp/docs/research.md`, with its sources.
 
@@ -124,6 +124,10 @@ dnsmasq, Open TFTP Server, their CVE history and the gaps across them) is in
 | TF3 | T2: drop box uploads and findings on collected configs | High | Merged |
 | TF4 | T3: Windows desktop app; palette enforcement, lifecycle and UI tests | Medium | Merged |
 | TF5 | T4 service mode and T5 packaging and signing (reuses Scanner's S4 work, SC1) | Medium | Merged; first production signing/publication run remains |
+| TF6 | Owner decision (December 15, 2026): alternate protocols for devices without TFTP, such as FortiGate in FIPS-CC mode; one protocol per session, inside ZTG TFTP (design section 17) | High | Resolved |
+| TF7 | T7: FTP server mode with one-time credentials, per-session cleartext risk acceptance, drop box uploads, TCP firewall rules, fuzzing and curl interop | High | Implemented; in review |
+| TF8 | T8: HTTPS server mode for `execute restore image url` (per-session certificate, standard library) | High | Planned after T7 review |
+| TF9 | T9: SCP server mode (image and configuration restore; needs `golang.org/x/crypto/ssh`) | Medium | Planned after T8 |
 
 ## 6. ZTG Directory
 

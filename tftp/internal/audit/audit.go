@@ -32,13 +32,23 @@ type Record struct {
 	Changed           *bool             `json:"changed,omitempty"`
 }
 
+// Protocol labels written into every record, so an exported line is never read as protected.
+const (
+	TFTP = "TFTP: no authentication or encryption; never use for CUI"
+	FTP  = "FTP: cleartext; credentials and files are not encrypted; never use for CUI"
+)
+
 type Log struct {
-	mu  sync.Mutex
-	enc *json.Encoder
-	err error
+	mu    sync.Mutex
+	enc   *json.Encoder
+	err   error
+	label string
 }
 
-func New(w io.Writer) *Log { return &Log{enc: json.NewEncoder(w)} }
+func New(w io.Writer) *Log { return Labeled(w, TFTP) }
+
+// Labeled writes records with the given protocol label.
+func Labeled(w io.Writer, label string) *Log { return &Log{enc: json.NewEncoder(w), label: label} }
 func (l *Log) Write(r Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -46,7 +56,7 @@ func (l *Log) Write(r Record) error {
 		return l.err
 	}
 	r.Time = time.Now().UTC()
-	r.Protocol = "TFTP: no authentication or encryption; never use for CUI"
+	r.Protocol = l.label
 	l.err = l.enc.Encode(r)
 	return l.err
 }
