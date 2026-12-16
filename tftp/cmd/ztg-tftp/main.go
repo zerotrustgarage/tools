@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/zerotrustgarage/tools/tftp/internal/client"
 	"github.com/zerotrustgarage/tools/tftp/internal/importer"
 	"github.com/zerotrustgarage/tools/tftp/internal/server"
+	"github.com/zerotrustgarage/tools/tftp/internal/session"
 	"github.com/zerotrustgarage/tools/tftp/internal/store"
 	"github.com/zerotrustgarage/tools/tftp/internal/update"
 )
@@ -26,6 +28,9 @@ import (
 var version = "dev"
 
 const warning = "TFTP has no authentication or encryption. Never use for CUI. Prefer SCP, SFTP or HTTPS."
+
+// ftpWarning is shown before an FTP session can start and again when it does (design section 16).
+const ftpWarning = "FTP mode sends the password and every file in cleartext: anyone on the path can read them, and a captured password works until the session ends. Use it only on an isolated management link, never for CUI, and only for devices that offer no encrypted option. Start it with --accept-cleartext to accept that risk."
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -37,7 +42,7 @@ func main() {
 }
 func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprintln(out, "ZTG TFTP\n\nCommands: serve, get, put, findings, service, version, check-updates [--json]\nUse <command> --help for flags.\n\n"+warning)
+		fmt.Fprintln(out, "ZTG TFTP\n\nCommands: serve, get, put, findings, service, version, check-updates [--json]\nUse <command> --help for flags. serve --protocol ftp starts a cleartext FTP server instead.\n\n"+warning)
 		return nil
 	}
 	if args[0] == "version" {
@@ -68,7 +73,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs.SetOutput(errOut)
 	c := server.Config{}
 	fs.StringVar(&c.Bind, "bind", "0.0.0.0", "local IP; wildcard expands to eligible IPv4 interfaces (use :: for IPv6)")
-	fs.IntVar(&c.Port, "port", 69, "UDP port; use a high port for unprivileged testing")
+	fs.IntVar(&c.Port, "port", 69, "UDP port for TFTP (default 69) or TCP port for FTP (default 21); use a high port for unprivileged testing")
 	fs.DurationVar(&c.Duration, "for", time.Hour, "session duration; must be positive")
 	fs.BoolVar(&c.AllowPublic, "allow-public", false, "explicitly permit public local addresses")
 	fs.BoolVar(&c.SinglePort, "single-port", false, "answer all transfers from the listening port")
@@ -78,13 +83,17 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs.StringVar(&c.Upload, "upload", "", "opt-in drop box outside the served root; uploads are never served")
 	fs.Int64Var(&c.UploadMax, "upload-max", store.DefaultUploadMax, "maximum bytes per upload (default 256 MiB)")
 	fs.Uint64Var(&c.FreeFloor, "free-floor", store.DefaultFreeFloor, "minimum free bytes to preserve in the drop box (must be positive)")
-	var allow, dir, scannerExport string
+	var allow, dir, scannerExport, passive string
+	var acceptCleartext bool
+	fs.StringVar(&c.Protocol, "protocol", server.TFTP, "tftp, or ftp (cleartext; requires --accept-cleartext)")
+	fs.BoolVar(&acceptCleartext, "accept-cleartext", false, "FTP only: accept that the password and files cross the network unencrypted")
+	fs.StringVar(&passive, "passive-ports", "", "FTP only: passive data port range for firewalls, for example 50000-50100 (default: any free port)")
 	fs.StringVar(&c.Manifest, "manifest", "", "JSON approved-image manifest; serve only verified SHA-256 snapshots")
 	fs.StringVar(&scannerExport, "scanner", "", "ZTG Scanner JSON export; allow only hosts marked up")
 	fs.StringVar(&allow, "allow", "", "comma-separated source CIDRs; default: bound interface subnets")
 	fs.StringVar(&dir, "audit-dir", "", "session directory outside served root; default: sibling .ztg-tftp-sessions/<id>")
 	fs.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: ztg-tftp serve [flags] ROOT\nRead-only unless --upload selects a separate drop box.\n"+warning)
+		fmt.Fprintln(errOut, "Usage: ztg-tftp serve [flags] ROOT\nRead-only unless --upload selects a separate drop box.\n"+warning+"\n"+ftpWarning)
 		fs.PrintDefaults()
 	}
 	if e := fs.Parse(args); e != nil {
@@ -95,6 +104,35 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	}
 	if fs.NArg() != 1 {
 		return errors.New("serve requires a root directory (flags go before ROOT)")
+	}
+	if c.Protocol != server.TFTP && c.Protocol != server.FTP {
+		return errors.New("protocol must be tftp or ftp")
+	}
+	if c.Protocol == server.TFTP && (acceptCleartext || passive != "") {
+		return errors.New("--accept-cleartext and --passive-ports apply to --protocol ftp only")
+	}
+	if c.Protocol == server.FTP {
+		fmt.Fprintln(errOut, ftpWarning)
+		if !acceptCleartext {
+			return errors.New("FTP mode needs --accept-cleartext")
+		}
+		portSet := false
+		fs.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
+		if !portSet {
+			c.Port = 21
+		}
+		if passive != "" {
+			lo, hi, ok := strings.Cut(passive, "-")
+			var e1, e2 error
+			c.PassiveMin, e1 = strconv.Atoi(lo)
+			c.PassiveMax, e2 = strconv.Atoi(hi)
+			if !ok || e1 != nil || e2 != nil {
+				return errors.New("passive-ports must look like 50000-50100")
+			}
+		}
+		c.AcceptCleartext = true
+		c.User, c.Password = server.Credentials()
+		c.AcceptedBy = session.AccountName()
 	}
 	if c.Upload != "" && (c.UploadMax <= 0 || c.FreeFloor == 0) {
 		return errors.New("upload-max and free-floor must be positive")
@@ -158,6 +196,11 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if e != nil {
 		log.Close()
 		return e
+	}
+	if c.Protocol == server.FTP {
+		fmt.Fprintln(out, "Protocol: FTP (cleartext; never use for CUI)")
+		fmt.Fprintln(out, "One-time user:", c.User)
+		fmt.Fprintln(out, "One-time password:", c.Password)
 	}
 	fmt.Fprintln(out, "Read-only root:", root)
 	if c.Upload != "" {

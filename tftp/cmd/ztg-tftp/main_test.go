@@ -103,3 +103,39 @@ func TestAuditContainmentAndFiniteSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestServeFTPRequiresAcceptance(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "root")
+	os.Mkdir(root, 0700)
+	for _, args := range [][]string{
+		{"serve", "--protocol", "ftp", root},
+		{"serve", "--protocol", "sftp", root},
+		{"serve", "--accept-cleartext", root},
+		{"serve", "--passive-ports", "50000-50010", root},
+		{"serve", "--protocol", "ftp", "--accept-cleartext", "--passive-ports", "50000", root},
+		{"serve", "--protocol", "ftp", "--accept-cleartext", "--passive-ports", "80-90", "--bind", "127.0.0.1", "--port", "0", root},
+	} {
+		var errOut bytes.Buffer
+		if e := run(context.Background(), args, io.Discard, &errOut); e == nil {
+			t.Fatalf("accepted %v", args)
+		}
+		if args[2] == "ftp" && !strings.Contains(errOut.String(), "cleartext") {
+			t.Fatalf("%v: no cleartext warning in %q", args, errOut.String())
+		}
+	}
+	var out, errOut bytes.Buffer
+	args := []string{"serve", "--protocol", "ftp", "--accept-cleartext", "--bind", "127.0.0.1", "--port", "0", "--for", "300ms", "--audit-dir", filepath.Join(base, "audit"), root}
+	if e := run(context.Background(), args, &out, &errOut); e != nil {
+		t.Fatal(e, errOut.String())
+	}
+	text := out.String()
+	if !strings.Contains(text, "One-time user: ztg-") || !strings.Contains(text, "One-time password: ") || !strings.Contains(text, "never use for CUI") {
+		t.Fatal(text)
+	}
+	password := strings.TrimSpace(strings.SplitN(strings.SplitN(text, "One-time password: ", 2)[1], "\n", 2)[0])
+	logged, e := os.ReadFile(filepath.Join(base, "audit", "audit.jsonl"))
+	if e != nil || !bytes.Contains(logged, []byte("cleartext-risk-accepted")) || bytes.Contains(logged, []byte(password)) {
+		t.Fatalf("audit %q %v", logged, e)
+	}
+}

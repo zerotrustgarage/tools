@@ -7,8 +7,12 @@ TFTP has no authentication or encryption. Never use for CUI. Prefer SCP,
 SFTP or HTTPS where the device supports them. Allowlisting is network access
 control and does not authenticate a device or user.
 
-The MSI installs under Program Files and adds inbound UDP program rules on
-Domain and Private profiles only. It does not install or start a service.
+FTP mode is for devices that cannot use TFTP. It is cleartext: its one-time
+password and every file cross the network unencrypted. Use it only on an
+isolated management link, never for CUI, and accept the risk each session.
+
+The MSI installs under Program Files and adds inbound UDP (TFTP) and TCP
+(FTP mode) program rules on Domain and Private profiles only. It does not install or start a service.
 The portable ZIP changes no firewall settings. Ask your administrator to
 permit the app on the intended network if remote devices cannot connect.
 

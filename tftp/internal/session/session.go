@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,6 +28,9 @@ type Request struct {
 	SinglePort bool   `json:"single_port"`
 	Manifest   string `json:"manifest"`
 	Scanner    string `json:"scanner"`
+	// Protocol is "tftp" (default) or "ftp". FTP needs AcceptCleartext (design section 16).
+	Protocol        string `json:"protocol"`
+	AcceptCleartext bool   `json:"accept_cleartext"`
 }
 type Snapshot struct {
 	Running   bool           `json:"running"`
@@ -36,6 +40,11 @@ type Snapshot struct {
 	Active    []audit.Record `json:"active"`
 	Audit     string         `json:"audit"`
 	Error     string         `json:"error"`
+	Protocol  string         `json:"protocol"`
+	// One-time FTP credentials, shown to the technician to type into the device. Never written
+	// to disk or to the audit log; they stop working when the session ends.
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
 }
 type Session struct {
 	writer   *lockedWriter
@@ -86,7 +95,15 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 		return e
 	}
 	r.Root = root
-	c := server.Config{Root: root, Upload: r.Upload, Bind: r.Bind, Port: r.Port, Duration: time.Duration(r.Minutes) * time.Minute, SinglePort: r.SinglePort}
+	c := server.Config{Root: root, Upload: r.Upload, Bind: r.Bind, Port: r.Port, Duration: time.Duration(r.Minutes) * time.Minute, SinglePort: r.SinglePort, Protocol: r.Protocol}
+	if r.Protocol == server.FTP {
+		if !r.AcceptCleartext {
+			return errors.New("FTP sends the password and files in cleartext: accept that risk to start an FTP session")
+		}
+		c.AcceptCleartext = true
+		c.User, c.Password = server.Credentials()
+		c.AcceptedBy = AccountName()
+	}
 	if r.Allow != "" {
 		for _, v := range strings.Split(r.Allow, ",") {
 			p, e := netip.ParsePrefix(strings.TrimSpace(v))
@@ -128,6 +145,8 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 	done := s.done
 	s.snapshot.Addresses = srv.Addresses()
 	s.snapshot.Deadline = srv.Deadline()
+	s.snapshot.Protocol = srv.Protocol()
+	s.snapshot.User, s.snapshot.Password = c.User, c.Password
 	s.mu.Unlock()
 	go func() {
 		e := srv.Wait()
@@ -137,6 +156,7 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 			e = ce
 		}
 		s.snapshot.Running = false
+		s.snapshot.User, s.snapshot.Password = "", ""
 		if e != nil {
 			s.snapshot.Error = e.Error()
 		}
@@ -238,7 +258,7 @@ func (s *Session) Promote(storedAs, name string) error {
 	rec := audit.Record{Time: time.Now().UTC(), Op: "promote", Session: srv.SessionID(), Transfer: server.ID(), Name: name, StoredAs: storedAs, SHA256: hash, SourceSHA256: hash, Result: "complete"}
 	// Independent Log writers may not interleave on the same file; serialize writes
 	// with the server through an explicit audit writer (set in Start).
-	if e = audit.New(log).Write(rec); e != nil {
+	if e = audit.Labeled(log, srv.Label()).Write(rec); e != nil {
 		s.server.Stop()
 		return e
 	}
@@ -271,4 +291,12 @@ func (s *Session) Export(w io.Writer) error {
 	}
 	_, e = io.CopyN(w, f, info.Size())
 	return e
+}
+
+// AccountName names the signed-in account that accepted a cleartext session, for the audit record.
+func AccountName() string {
+	if u, e := user.Current(); e == nil && u.Username != "" {
+		return u.Username
+	}
+	return "unknown"
 }

@@ -84,13 +84,17 @@ function Assert-Payload([string] $dir, [string] $version) {
 
 function Assert-Firewall {
   $rules = @(Get-NetFirewallRule -DisplayName 'ZTG TFTP *{2082e148-404e-4a7c-8477-f7472143b644}' -ErrorAction SilentlyContinue)
-  if ($rules.Count -ne 2) { throw "Expected two TFTP program rules, found $($rules.Count)" }
+  if ($rules.Count -ne 4) { throw "Expected four program rules (UDP for TFTP, TCP for FTP mode), found $($rules.Count)" }
+  $protocols = @{ UDP = 0; TCP = 0 }
   foreach ($rule in $rules) {
     if ([int]$rule.Profile -ne 3 -or $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow') { throw 'Firewall scope is incorrect' }
-    if (($rule | Get-NetFirewallPortFilter).Protocol -ne 'UDP') { throw 'Firewall protocol is incorrect' }
+    $protocol = ($rule | Get-NetFirewallPortFilter).Protocol
+    if (-not $protocols.ContainsKey($protocol)) { throw "Firewall protocol is incorrect: $protocol" }
+    $protocols[$protocol]++
     $program = ($rule | Get-NetFirewallApplicationFilter).Program
     if (-not $program.StartsWith($installDir + '\')) { throw "Unexpected firewall program $program" }
   }
+  if ($protocols.UDP -ne 2 -or $protocols.TCP -ne 2) { throw 'Expected one UDP and one TCP rule per program' }
 }
 function Remove-PrivateFixture([string] $path) {
   # Reclaim each directory before enumerating its protected children. Bulk /t
@@ -119,7 +123,19 @@ function Test-Service {
     & $cli service install --config $config
     if ($LASTEXITCODE -ne 0) { throw 'Service installation failed' }
     $created = $true
-    Start-Service ZTGTFTP
+    $since = Get-Date
+    try { Start-Service ZTGTFTP -ErrorAction Stop }
+    catch {
+      # Start-Service gives no reason. Print what the service and the Service
+      # Control Manager recorded, then fail as before.
+      & sc.exe queryex ZTGTFTP
+      & sc.exe qc ZTGTFTP
+      Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='ZTGTFTP'; StartTime=$since} -ErrorAction SilentlyContinue |
+        Format-List TimeCreated, Id, LevelDisplayName, Message
+      Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'; StartTime=$since} -ErrorAction SilentlyContinue |
+        Format-List TimeCreated, Id, LevelDisplayName, Message
+      throw
+    }
     $service = Get-Service ZTGTFTP
     $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
     & $cli get --port 49699 --timeout 1 --for 15s 127.0.0.1 boot.txt "$base\download.txt"
