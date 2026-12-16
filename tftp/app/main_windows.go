@@ -48,10 +48,14 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: frontend,
 		},
-		Frameless:        false,
+		// The app draws its own title bar (frontend/index.html, #titlebar) so the whole window
+		// follows the app's theme, as ZTG Scanner and ZTG Copy do. Frameless windows keep resizing;
+		// on Windows 11 they also keep the shadow and rounded corners because
+		// DisableFramelessWindowDecorations stays false.
+		Frameless:        true,
 		CSSDragProperty:  "--wails-draggable",
 		CSSDragValue:     "drag",
-		BackgroundColour: &options.RGBA{R: 2, G: 12, B: 27, A: 255},
+		BackgroundColour: &options.RGBA{R: 2, G: 12, B: 27, A: 255}, // ZTG bg (#020C1B); the frontend switches it with the theme
 		OnStartup: func(ctx context.Context) {
 			app.cancel()
 			app.ctx, app.cancel = context.WithCancel(ctx)
