@@ -123,7 +123,19 @@ function Test-Service {
     & $cli service install --config $config
     if ($LASTEXITCODE -ne 0) { throw 'Service installation failed' }
     $created = $true
-    Start-Service ZTGTFTP
+    $since = Get-Date
+    try { Start-Service ZTGTFTP -ErrorAction Stop }
+    catch {
+      # Start-Service gives no reason. Print what the service and the Service
+      # Control Manager recorded, then fail as before.
+      & sc.exe queryex ZTGTFTP
+      & sc.exe qc ZTGTFTP
+      Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='ZTGTFTP'; StartTime=$since} -ErrorAction SilentlyContinue |
+        Format-List TimeCreated, Id, LevelDisplayName, Message
+      Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'; StartTime=$since} -ErrorAction SilentlyContinue |
+        Format-List TimeCreated, Id, LevelDisplayName, Message
+      throw
+    }
     $service = Get-Service ZTGTFTP
     $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
     & $cli get --port 49699 --timeout 1 --for 15s 127.0.0.1 boot.txt "$base\download.txt"
