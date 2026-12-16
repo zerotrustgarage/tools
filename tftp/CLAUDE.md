@@ -1,7 +1,7 @@
 # CLAUDE.md (tftp)
 
 ZTG TFTP, a TFTP server and client for technicians, in Go, with an FTP server mode for devices that cannot use TFTP.
-Status: T1 and T2 merged; desktop, service and release packaging implemented; T7 (FTP mode) implemented and in review;
+Status: T1 and T2 merged; desktop, service and release packaging implemented; T7 (FTP mode) merged and ships in 0.4.0;
 T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
 conventions (one folder per tool, GitHub-hosted runners, actions pinned by SHA, dependencies public for at least 14
 days) are in the root README.

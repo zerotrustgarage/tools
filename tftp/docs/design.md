@@ -1,7 +1,7 @@
 # ZTG TFTP: design
 
 Status (December 15, 2026): T1 and T2 merged. T3 to T5 and the approved T6 features are implemented. T7 (FTP mode,
-section 16) is implemented and in review; T8 (HTTPS) and T9 (SCP) are planned (section 17). The market research is in [research.md](research.md);
+section 16) is merged and ships in 0.4.0; T8 (HTTPS) and T9 (SCP) are planned (section 17). The market research is in [research.md](research.md);
 section numbers below refer to that document as "R" (R5 is its list of gaps).
 
 ## 1. Purpose
@@ -245,7 +245,7 @@ session; it does not make the password protected.
 | T4 | Service mode: Windows service and systemd unit, JSON configuration file with reload, syslog (RFC 5424, TCP with TLS) and Windows Event Log forwarding, path remap rules, per-MAC templated files for phone provisioning | Implemented |
 | T5 | Packaging and trust: Authenticode signing through `scripts/signing/`, MSI with the scoped firewall rule, portable ZIP, SBOM, `release-tftp.yml` with provenance attestation | Implemented |
 | T6 | Approved-image SHA-256 manifests and Scanner JSON allowlist import. HTTP boot and ProxyDHCP are deferred by owner decision. | Implemented |
-| T7 | FTP server mode (section 16): protocol switch in the CLI and desktop app, one-time credentials, cleartext risk acceptance, TCP firewall rules | Implemented; in review |
+| T7 | FTP server mode (section 16): protocol switch in the CLI and desktop app, one-time credentials, cleartext risk acceptance, TCP firewall rules | Merged; ships in 0.4.0 |
 | T8 | HTTPS server mode for devices that download images from a URL (FortiOS `execute restore image url`), per-session certificate, standard library only | Planned (section 17) |
 | T9 | SCP server mode, which also covers configuration restore; needs `golang.org/x/crypto/ssh`, justified when the slice starts | Planned (section 17) |
 
