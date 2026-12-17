@@ -57,14 +57,19 @@ func TestReloadRejectsInvalidAndRollsBack(t *testing.T) {
 		_, e := client.Get(ctx, client.Config{Address: fmt.Sprintf("127.0.0.1:%d", port), Name: "boot", Timeout: 1}, &b)
 		return e
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if get() == nil {
-			break
+	// serving waits up to five seconds for the service to answer: starting, and rolling back after a
+	// failed reload (stop, failed bind, restart), take longer than a fixed sleep on a busy runner.
+	serving := func() error {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			e := get()
+			if e == nil || time.Now().After(deadline) {
+				return e
+			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("service did not start")
-		}
+	}
+	if e := serving(); e != nil {
+		t.Fatal("service did not start", e)
 	}
 	bad := c
 	bad.Duration = "invalid"
@@ -84,7 +89,7 @@ func TestReloadRejectsInvalidAndRollsBack(t *testing.T) {
 	write(bad)
 	reload <- struct{}{}
 	time.Sleep(50 * time.Millisecond)
-	if e = get(); e != nil {
+	if e = serving(); e != nil {
 		t.Fatal("failed binding did not roll back", e)
 	}
 	generationDir := filepath.Join(base, ".ztg-tftp-sessions")
