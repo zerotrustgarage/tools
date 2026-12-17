@@ -245,16 +245,20 @@ func TestFTPSCurlInterop(t *testing.T) {
 	}
 	c := ftpsConfig(t, true)
 	c.UploadMax = 1 << 20
-	s, _ := start(t, c)
+	s, log := start(t, c)
 	addr := s.Addresses()[0]
 	want, _ := os.ReadFile(filepath.Join(c.Root, "fw", "image.bin"))
+	version, _ := exec.Command(curl, "--version").Output()
+	t.Logf("%s", bytes.SplitN(version, []byte("\n"), 2)[0])
 	// --insecure because the session certificate is self-signed; the Go tests pin its fingerprint.
 	base := []string{"--noproxy", "*", "--silent", "--show-error", "--max-time", "20", "--ssl-reqd", "--insecure", "--user", c.User + ":" + c.Password}
 	for name, mode := range map[string][]string{"epsv": nil, "pasv": {"--disable-epsv"}} {
 		args := append(append(append([]string{}, base...), mode...), "ftp://"+addr+"/fw/image.bin")
 		out, e := exec.Command(curl, args...).CombinedOutput()
 		if e != nil || !bytes.Equal(out, want) {
-			t.Fatalf("%s download: %v (%d bytes) %.200s", name, e, len(out), out)
+			// Repeat verbosely so the failure shows the client's TLS backend and the server's reason.
+			verbose, _ := exec.Command(curl, append([]string{"--verbose", "--output", os.DevNull}, args...)...).CombinedOutput()
+			t.Fatalf("%s download: %v (%d bytes) %.200s\ncurl:\n%s\naudit:\n%s", name, e, len(out), out, verbose, log)
 		}
 	}
 	up := filepath.Join(t.TempDir(), "running.cfg")

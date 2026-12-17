@@ -896,18 +896,20 @@ func mustKey(t *testing.T) *ecdsa.PrivateKey {
 }
 
 // TestOpenSSHInterop drives the OpenSSH scp (legacy protocol, -O) and sftp clients when installed.
-// The password comes from a one-line askpass script, so no TTY or sshpass is needed.
+// The test binary itself answers the password prompt (see TestMain), so no TTY or sshpass is needed.
 func TestOpenSSHInterop(t *testing.T) {
 	scp, e1 := exec.LookPath("scp")
 	sftp, e2 := exec.LookPath("sftp")
 	if e1 != nil || e2 != nil {
 		t.Skip("OpenSSH scp and sftp not installed")
 	}
+	askpass, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
 	dir := t.TempDir()
-	askpass := filepath.Join(dir, "askpass")
 	env := func(c server.Config) []string {
-		os.WriteFile(askpass, []byte("#!/bin/sh\necho '"+c.Password+"'\n"), 0700)
-		return append(os.Environ(), "SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0", "HOME="+dir)
+		return append(os.Environ(), askpassEnv+"="+c.Password, "SSH_ASKPASS="+askpass, "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0", "HOME="+dir)
 	}
 	opts := func(port string) []string {
 		return []string{"-F", "/dev/null", "-P", port, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
@@ -960,7 +962,8 @@ func TestOpenSSHInterop(t *testing.T) {
 		os.WriteFile(up, []byte("config system global\nend\n"), 0600)
 		dst := filepath.Join(dir, "sftp-image.bin")
 		batch := filepath.Join(dir, "batch")
-		os.WriteFile(batch, []byte("ls -l /\ncd fw\nget image.bin "+dst+"\nput "+up+"\n-rm image.bin\n-mkdir x\n-rename image.bin y\n"), 0600)
+		// sftp batch files treat a backslash as an escape, so Windows paths are written with forward slashes.
+		os.WriteFile(batch, []byte("ls -l /\ncd fw\nget image.bin "+filepath.ToSlash(dst)+"\nput "+filepath.ToSlash(up)+"\n-rm image.bin\n-mkdir x\n-rename image.bin y\n"), 0600)
 		// BatchMode=no must come before -b, which would otherwise turn password prompts off.
 		args := append(opts(port), "-v", "-o", "BatchMode=no", "-b", batch, c.User+"@127.0.0.1")
 		out, e := run(c, sftp, args...)
