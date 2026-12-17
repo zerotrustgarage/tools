@@ -19,7 +19,7 @@ The shared standalone checker also supports all four products, including Copy's 
 
 ```sh
 go run ./cmd/ztg-update -tool copy -current dev -json
-go run ./cmd/ztg-update -tool readout -current 0.2.0
+go run ./cmd/ztg-update -tool readout -current 0.2.1
 ```
 
 No check runs at startup, on a schedule, during scans or during transfers. Closing a dialog
