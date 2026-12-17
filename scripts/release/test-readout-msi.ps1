@@ -104,18 +104,26 @@ function Assert-Launches([string] $how) {
   $leaf = Split-Path $Sample -Leaf
   $p = Start-Process -FilePath $exe -ArgumentList @("`"$Sample`"") -PassThru
   $title = ''
-  for ($i = 0; $i -lt 60 -and $title -notlike "*$leaf - ZTG Readout*"; $i++) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  # The first WebView2 start on a fresh runner has taken more than 30 s (the readout-v0.3.0
+  # release run, December 17, 2026), so allow 90 s, as tftp/ci/test-windows.ps1 does, and
+  # log the time to see the trend.
+  while ($clock.Elapsed.TotalSeconds -lt 90 -and $title -notlike "*$leaf - ZTG Readout*") {
     Start-Sleep -Milliseconds 500
     if ($p.HasExited) { throw "${how}: the app exited with code $($p.ExitCode)" }
     $p.Refresh()
     $title = $p.MainWindowTitle
   }
+  $readyAfter = $clock.Elapsed.TotalSeconds
   try {
-    if ($title -notlike "*$leaf - ZTG Readout*") { throw "${how}: window title is '$title'" }
+    if ($title -notlike "*$leaf - ZTG Readout*") {
+      Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, StartTime, CPU, WorkingSet64 -AutoSize | Out-String | Write-Host
+      throw "${how}: window title is '$title' after $([int]$readyAfter) s"
+    }
   } finally {
     if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
   }
-  Ok "$how launched and opened the sample; window title '$title'"
+  Ok ("{0} launched in {1:N1} s and opened the sample; window title '{2}'" -f $how, $readyAfter, $title)
 }
 
 # Provision the test runner's WebView2 Runtime if necessary, never from inside the MSI.
