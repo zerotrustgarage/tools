@@ -139,3 +139,16 @@ func TestServeFTPRequiresAcceptance(t *testing.T) {
 		t.Fatalf("audit %q %v", logged, e)
 	}
 }
+
+// TestWarningDoesNotOfferEncryption keeps the CLI from implying that ZTG TFTP itself provides SCP, SFTP or HTTPS
+// (design section 14): until slices T8 and T9 ship, those are another tool's job.
+func TestWarningDoesNotOfferEncryption(t *testing.T) {
+	for _, want := range []string{"no authentication or encryption", "Never use for CUI", "no encrypted mode", "use a tool that provides it"} {
+		if !strings.Contains(warning, want) {
+			t.Fatalf("warning %q lacks %q", warning, want)
+		}
+	}
+	if strings.Contains(warning, "Prefer") {
+		t.Fatalf("warning %q recommends a protocol without saying ZTG TFTP lacks it", warning)
+	}
+}

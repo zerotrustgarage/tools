@@ -27,7 +27,7 @@ import (
 
 var version = "dev"
 
-const warning = "TFTP has no authentication or encryption. Never use for CUI. Prefer SCP, SFTP or HTTPS."
+const warning = "TFTP has no authentication or encryption. Never use for CUI. ZTG TFTP has no encrypted mode: where the device supports SCP, SFTP or HTTPS, use a tool that provides it."
 
 // ftpWarning is shown before an FTP session can start and again when it does (design section 16).
 const ftpWarning = "FTP mode sends the password and every file in cleartext: anyone on the path can read them, and a captured password works until the session ends. Use it only on an isolated management link, never for CUI, and only for devices that offer no encrypted option. Start it with --accept-cleartext to accept that risk."

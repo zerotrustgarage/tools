@@ -269,7 +269,9 @@ reserve free space across concurrent transfers. The findings parser is bounded a
 
 - DHCP, DNS, SNTP or syslog servers (principle 10). T6's proxyDHCP never assigns addresses.
 - Nonstandard authentication or encryption bolted onto TFTP. Clients would not support it. Where a device supports
-  SCP, SFTP or HTTPS, the technician should use that instead, and the documentation says so.
+  SCP, SFTP or HTTPS, the technician should use that instead. Until T8 (HTTPS) and T9 (SCP) ship, ZTG TFTP
+  offers no encrypted mode, so that means another tool; the app, CLI and documentation say so and never imply
+  ZTG TFTP provides one.
 - Internet-facing service, and any use with CUI.
 - Credential storage of any kind. FTP mode's one-time credentials live only in memory for one session.
 - FTP in service mode: an unattended FTP server would need a stored password.

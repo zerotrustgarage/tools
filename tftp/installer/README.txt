@@ -3,9 +3,10 @@ ZTG TFTP
 Start ZTGTFTP.exe for the desktop app, or run ztg-tftp.exe help for the CLI.
 Microsoft Edge WebView2 Runtime is required for the desktop app.
 
-TFTP has no authentication or encryption. Never use for CUI. Prefer SCP,
-SFTP or HTTPS where the device supports them. Allowlisting is network access
-control and does not authenticate a device or user.
+TFTP has no authentication or encryption. Never use for CUI. ZTG TFTP has
+no encrypted mode: where the device supports SCP, SFTP or HTTPS, use a tool
+that provides it. Allowlisting is network access control and does not
+authenticate a device or user.
 
 FTP mode is for devices that cannot use TFTP. It is cleartext: its one-time
 password and every file cross the network unencrypted. Use it only on an

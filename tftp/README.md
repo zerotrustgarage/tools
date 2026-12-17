@@ -5,8 +5,9 @@ It provides time-boxed sessions, private upload collection, configuration findin
 approved-image verification, Scanner allowlist import and JSON Lines audit records. The plan is in
 [docs/design.md](docs/design.md) and the research behind it in [docs/research.md](docs/research.md).
 
-TFTP has no authentication or encryption. Use it only on networks you control, never for CUI, and prefer SCP,
-SFTP or HTTPS wherever the device supports them. FTP mode (below) exists for devices that cannot use TFTP; it is
+TFTP has no authentication or encryption. Use it only on networks you control, never for CUI. ZTG TFTP has no encrypted
+mode yet: where the device supports SCP, SFTP or HTTPS, use a tool that provides it. HTTPS and SCP modes are
+planned ([design](docs/design.md) section 13, slices T8 and T9). FTP mode (below) exists for devices that cannot use TFTP; it is
 cleartext too, password included. A source allowlist restricts network access; it does not identify
 a user.
 
