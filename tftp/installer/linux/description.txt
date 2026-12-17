@@ -1,7 +1,10 @@
 ZTG TFTP serves firmware and configuration files to network devices for one
 job at a time, read-only by default, with an optional private drop box for
-collected files and an audit record for every request. An FTP server mode is
-available for devices that cannot use TFTP.
+collected files and an audit record for every request. TFTP is its core;
+FTPS, HTTPS, SCP and SFTP modes encrypt transfers for devices that support
+them, and an FTP mode serves devices that support none of these.
 
 TFTP has no authentication or encryption, and FTP mode is cleartext,
-password included. Never use either for CUI.
+password included. Never use either for CUI. The encrypted modes use FIPS
+140-3 approved algorithms; ZTG TFTP is not FedRAMP authorized and has not
+been assessed or validated for CMMC.
