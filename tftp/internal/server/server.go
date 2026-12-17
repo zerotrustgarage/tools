@@ -180,6 +180,9 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 			return nil, e
 		}
 	}
+	if !Credentialed(c.Protocol) && (c.CertFile != "" || c.KeyFile != "" || c.User != "" || c.PassiveMin != 0 || c.PassiveMax != 0 || c.AcceptCleartext) {
+		return nil, errors.New("credentials, certificates, passive ports and cleartext acceptance do not apply to TFTP")
+	}
 	if e := ValidateRules(c.Remap, c.Templates); e != nil {
 		return nil, e
 	}

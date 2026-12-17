@@ -5,6 +5,10 @@
 #
 #   app/build-windows.sh 0.3.0 [amd64|arm64] [out-dir]
 set -euo pipefail
+# Link the Go Cryptographic Module v1.0.0, which holds CMVP certificate #5247, and run it in FIPS
+# 140-3 mode (design section 19). Builds without this still run in FIPS 140-3 mode (godebug in
+# go.mod and app/fips.go), but with the module from the Go tree, which is not the certified one.
+export GOFIPS140=v1.0.0
 
 version="${1:?usage: build-windows.sh <version> [arch] [out-dir]}"
 arch="${2:-amd64}"

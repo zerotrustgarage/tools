@@ -140,15 +140,49 @@ func TestServeFTPRequiresAcceptance(t *testing.T) {
 	}
 }
 
-// TestWarningDoesNotOfferEncryption keeps the CLI from implying that ZTG TFTP itself provides SCP, SFTP or HTTPS
-// (design section 14): until slices T8 and T9 ship, those are another tool's job.
-func TestWarningDoesNotOfferEncryption(t *testing.T) {
-	for _, want := range []string{"no authentication or encryption", "Never use for CUI", "no encrypted mode", "use a tool that provides it"} {
+// TestWarningPointsToEncryptedModes keeps the TFTP warning honest (design section 14): it names the
+// encrypted modes ZTG TFTP provides, and the encrypted modes always carry the not-validated notice.
+func TestWarningPointsToEncryptedModes(t *testing.T) {
+	for _, want := range []string{"no authentication or encryption", "Never use for CUI", "--protocol scp, sftp, https or ftps"} {
 		if !strings.Contains(warning, want) {
 			t.Fatalf("warning %q lacks %q", warning, want)
 		}
 	}
-	if strings.Contains(warning, "Prefer") {
-		t.Fatalf("warning %q recommends a protocol without saying ZTG TFTP lacks it", warning)
+	for _, want := range []string{"not FedRAMP authorized", "validated for CMMC", "FIPS 140-3 approved algorithms"} {
+		if !strings.Contains(server.NotValidated, want) {
+			t.Fatalf("notice %q lacks %q", server.NotValidated, want)
+		}
+	}
+	var out, errOut bytes.Buffer
+	if e := run(context.Background(), []string{"help"}, &out, &errOut); e != nil || !strings.Contains(out.String(), "not FedRAMP authorized") {
+		t.Fatalf("help lacks the notice: %v %q", e, out.String())
+	}
+}
+
+func TestServeEncryptedPrintsNoticeAndFingerprint(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "root")
+	os.Mkdir(root, 0700)
+	for _, args := range [][]string{
+		{"serve", "--protocol", "ftps", "--accept-cleartext", root},
+		{"serve", "--protocol", "https", "--passive-ports", "50000-50010", root},
+		{"serve", "--protocol", "tftp", "--cert", "c.pem", "--key", "k.pem", root},
+	} {
+		if e := run(context.Background(), args, io.Discard, io.Discard); e == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+	var out, errOut bytes.Buffer
+	args := []string{"serve", "--protocol", "ftps", "--bind", "127.0.0.1", "--port", "0", "--for", "300ms", "--audit-dir", filepath.Join(base, "audit"), root}
+	if e := run(context.Background(), args, &out, &errOut); e != nil {
+		t.Fatal(e, errOut.String())
+	}
+	for _, want := range []string{"Protocol: FTPS (encrypted; FIPS 140-3 mode", "Fingerprint (SHA-256): ", "Not FedRAMP authorized", "One-time password: "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if !strings.Contains(errOut.String(), server.NotValidated) {
+		t.Error("the notice was not shown before the session started")
 	}
 }

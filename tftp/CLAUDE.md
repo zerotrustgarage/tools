@@ -1,9 +1,11 @@
 # CLAUDE.md (tftp)
 
-ZTG TFTP, a TFTP server and client for technicians, in Go, with an FTP server mode for devices that cannot use TFTP,
+ZTG TFTP, a transfer tool for technicians in Go: a TFTP server and client at its core, with FTP and encrypted FTPS,
+HTTPS, SCP and SFTP server modes for devices that support them,
 for Windows (MSI, portable ZIP) and Linux (.deb, amd64 and arm64).
 Status: T1 and T2 merged; desktop, service and release packaging implemented; T7 (FTP mode) merged and ships in 0.4.0;
-T10 (Linux desktop and .deb, design section 18) merged and ships in 0.5.0; T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
+T10 (Linux desktop and .deb, design section 18) merged and ships in 0.5.0; T8 (HTTPS), T9 (SCP), T11 (SFTP) and T12 (FTPS)
+implemented for 0.6.0 (design section 19). Repository-wide
 conventions (one folder per tool, GitHub-hosted runners, actions pinned by SHA, dependencies public for at least 14
 days) are in the root README.
 
@@ -19,14 +21,20 @@ Read `docs/design.md` before changing anything here, and `docs/research.md` for 
 5. Bounded: retransmission, concurrency, rate, upload size and unverified-peer limits on by default (design section 6).
 6. Every request, served or refused, gets an audit record. Never log file contents or detected secret values.
 7. TFTP has no authentication or encryption, and FTP mode is cleartext, password included. Never imply otherwise in
-   help text, UI or docs; neither may carry CUI. FTP needs an explicit per-session risk acceptance and one-time
-   credentials that are never stored or logged, and it never runs as a service.
+   help text, UI or docs; neither may carry CUI. FTP needs an explicit per-session risk acceptance. Every signed-in
+   mode uses one-time credentials that are never stored or logged, and never runs as a service.
 8. Every decoder reachable by unauthenticated packets has a fuzz target.
 9. Clean room: written from the RFCs; no code from other TFTP servers.
-10. One job: no bundled DHCP, DNS, SNTP or syslog server. FTP mode replaces TFTP for a session; it never runs beside it.
+10. One job: no bundled DHCP, DNS, SNTP or syslog server. Each alternate mode replaces TFTP for a session; it never runs
+   beside it.
+11. Encrypted modes (FTPS, HTTPS, SCP, SFTP) run only in FIPS 140-3 mode with algorithms pinned to approved ones
+   (release builds link the CMVP-certified Go Cryptographic Module through `GOFIPS140`), and always carry the notice
+   that ZTG TFTP is not FedRAMP authorized and has not been assessed or validated for CMMC (`server.NotValidated`).
+   Never claim more than that in help text, UI, audit or docs.
 
-Dependencies: standard library first; justify each new one in the commit message. Writing style: no em dashes.
-Slices (T1 to T10) are built one at a time, each reviewed before the next starts.
+Dependencies: standard library first; justify each new one in the commit message. `golang.org/x/crypto/ssh` serves SCP
+and SFTP only; never import its deprecated packages (openpgp). Writing style: no em dashes.
+Slices (T1 to T12) are built one at a time, each reviewed before the next starts.
 
 ## Checks
 

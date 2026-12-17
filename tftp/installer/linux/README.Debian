@@ -3,10 +3,16 @@ ZTG TFTP for Linux
 
 Start "ZTG TFTP" from the application menu, or run ztg-tftp help for the CLI.
 
-TFTP has no authentication or encryption. Never use for CUI. ZTG TFTP has
-no encrypted mode: where the device supports SCP, SFTP or HTTPS, use a tool
-that provides it. Allowlisting is network access control and does not
-authenticate a device or user.
+TFTP has no authentication or encryption. Never use for CUI. Where the
+device supports SCP, SFTP, HTTPS or FTPS, choose that encrypted protocol
+instead. Allowlisting is network access control and does not authenticate a
+device or user.
+
+FTPS, HTTPS, SCP and SFTP modes encrypt the one-time credentials and every
+file with FIPS 140-3 approved algorithms (Go Cryptographic Module v1.0.0,
+CMVP certificate #5247, in FIPS 140-3 mode). ZTG TFTP is not FedRAMP
+authorized and has not been assessed or validated for CMMC. Compare the
+fingerprint the app shows with the one the device shows.
 
 FTP mode is for devices that cannot use TFTP. It is cleartext: its one-time
 password and every file cross the network unencrypted. Use it only on an
@@ -17,8 +23,9 @@ Ports: the package lets ztg-tftp and ztg-tftp-desktop bind ports below 1024
 root. Remove that with: sudo setcap -r /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop
 
 Firewall: the package changes no firewall settings and installs no service.
-If devices cannot connect, allow inbound UDP 69 (TFTP) or TCP 21 (FTP) on the
-intended interface, for example:
+If devices cannot connect, allow inbound UDP 69 (TFTP), or the TCP port of the
+mode you use (21 FTP and FTPS, 22 SCP and SFTP, 443 HTTPS), on the intended
+interface, for example:
   sudo ufw allow in on eth1 to any port 69 proto udp
   sudo firewall-cmd --zone=internal --add-service=tftp
 TFTP sessions also use one UDP port per transfer unless you choose a single

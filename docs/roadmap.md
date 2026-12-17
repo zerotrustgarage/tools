@@ -126,8 +126,12 @@ dnsmasq, Open TFTP Server, their CVE history and the gaps across them) is in
 | TF5 | T4 service mode and T5 packaging and signing (reuses Scanner's S4 work, SC1) | Medium | Merged; first production signing/publication run remains |
 | TF6 | Owner decision (December 15, 2026): alternate protocols for devices without TFTP, such as FortiGate in FIPS-CC mode; one protocol per session, inside ZTG TFTP (design section 17) | High | Resolved |
 | TF7 | T7: FTP server mode with one-time credentials, per-session cleartext risk acceptance, drop box uploads, TCP firewall rules, fuzzing and curl interop | High | Merged; TFTP 0.4.0 |
-| TF8 | T8: HTTPS server mode for `execute restore image url` (per-session certificate, standard library) | High | Planned after T7 review |
-| TF9 | T9: SCP server mode (image and configuration restore; needs `golang.org/x/crypto/ssh`) | Medium | Planned after T8 |
+| TF8 | T8: HTTPS server mode for `execute restore image url` (per-session certificate, standard library) | High | Implemented; ships in TFTP 0.6.0 |
+| TF9 | T9: SCP server mode (image and configuration restore; `golang.org/x/crypto/ssh` v0.58.0) | High | Implemented; ships in TFTP 0.6.0 |
+| TF11 | Owner decision (December 17, 2026): ZTG TFTP becomes a transfer tool, TFTP at its core with encrypted alternatives; build HTTPS, SCP, SFTP and FTPS together; FIPS 140-3 approved cryptography with a standing notice that the tool is not FedRAMP authorized or CMMC validated (design section 19) | High | Resolved |
+| TF12 | T11 SFTP (written SFTP v3 subset on the T9 SSH engine) and T12 explicit FTPS (RFC 4217); certified Go Cryptographic Module v1.0.0 in release builds | High | Implemented; ships in TFTP 0.6.0 |
+| TF13 | Move to Go Cryptographic Module v1.26.0 (CMVP #5581) with the Go 1.26.12 or later toolchain update | Low | Open |
+| TF14 | Confirm on a FortiGate in FIPS-CC mode which sources `execute restore image ?` lists, whether `url` accepts a per-session self-signed certificate, and the SCP command form, then record it in design section 17 | High | Open; needs a device |
 | TF10 | T10: Linux desktop app and `.deb` for amd64 and arm64, `CAP_NET_BIND_SERVICE` for ports 69 and 21, install tests on both architectures, Linux jobs in `release-tftp.yml` (design section 18) | High | Merged; TFTP 0.5.0 |
 
 ### Linux installers (all tools)

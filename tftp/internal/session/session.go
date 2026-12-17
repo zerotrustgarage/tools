@@ -28,9 +28,13 @@ type Request struct {
 	SinglePort bool   `json:"single_port"`
 	Manifest   string `json:"manifest"`
 	Scanner    string `json:"scanner"`
-	// Protocol is "tftp" (default) or "ftp". FTP needs AcceptCleartext (design section 16).
+	// Protocol is "tftp" (default), "ftp", or an encrypted mode: "ftps", "https", "scp" or "sftp".
+	// FTP needs AcceptCleartext (design section 16). FTPS and HTTPS may present the technician's
+	// certificate (CertFile and KeyFile, PEM) instead of a per-session one (section 19).
 	Protocol        string `json:"protocol"`
 	AcceptCleartext bool   `json:"accept_cleartext"`
+	CertFile        string `json:"cert"`
+	KeyFile         string `json:"key"`
 }
 type Snapshot struct {
 	Running   bool           `json:"running"`
@@ -45,6 +49,10 @@ type Snapshot struct {
 	// to disk or to the audit log; they stop working when the session ends.
 	User     string `json:"user,omitempty"`
 	Password string `json:"password,omitempty"`
+	// Encrypted modes: the certificate or host key fingerprint the technician compares with the
+	// device, and the Go Cryptographic Module version running in FIPS 140-3 mode.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	FIPSModule  string `json:"fips_module,omitempty"`
 }
 type Session struct {
 	writer   *lockedWriter
@@ -95,12 +103,14 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 		return e
 	}
 	r.Root = root
-	c := server.Config{Root: root, Upload: r.Upload, Bind: r.Bind, Port: r.Port, Duration: time.Duration(r.Minutes) * time.Minute, SinglePort: r.SinglePort, Protocol: r.Protocol}
+	c := server.Config{Root: root, Upload: r.Upload, Bind: r.Bind, Port: r.Port, Duration: time.Duration(r.Minutes) * time.Minute, SinglePort: r.SinglePort, Protocol: r.Protocol, CertFile: r.CertFile, KeyFile: r.KeyFile}
 	if r.Protocol == server.FTP {
 		if !r.AcceptCleartext {
 			return errors.New("FTP sends the password and files in cleartext: accept that risk to start an FTP session")
 		}
 		c.AcceptCleartext = true
+	}
+	if server.Credentialed(r.Protocol) {
 		c.User, c.Password = server.Credentials()
 		c.AcceptedBy = AccountName()
 	}
@@ -147,6 +157,10 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 	s.snapshot.Deadline = srv.Deadline()
 	s.snapshot.Protocol = srv.Protocol()
 	s.snapshot.User, s.snapshot.Password = c.User, c.Password
+	s.snapshot.Fingerprint = srv.Fingerprint()
+	if server.Encrypted(c.Protocol) {
+		_, s.snapshot.FIPSModule = server.FIPS()
+	}
 	s.mu.Unlock()
 	go func() {
 		e := srv.Wait()

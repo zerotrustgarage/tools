@@ -1,15 +1,20 @@
 # ZTG TFTP
 
-A TFTP server and client for technicians, with a Windows desktop app, CLI and opt-in service mode.
-It provides time-boxed sessions, private upload collection, configuration findings, change tracking,
+A transfer tool for technicians that is a TFTP server and client at its core, with FTP and encrypted FTPS, HTTPS,
+SCP and SFTP server modes for devices that support them, a desktop app for Windows and Linux, a CLI and opt-in
+service mode. It provides time-boxed sessions, private upload collection, configuration findings, change tracking,
 approved-image verification, Scanner allowlist import and JSON Lines audit records. The plan is in
 [docs/design.md](docs/design.md) and the research behind it in [docs/research.md](docs/research.md).
 
-TFTP has no authentication or encryption. Use it only on networks you control, never for CUI. ZTG TFTP has no encrypted
-mode yet: where the device supports SCP, SFTP or HTTPS, use a tool that provides it. HTTPS and SCP modes are
-planned ([design](docs/design.md) section 13, slices T8 and T9). FTP mode (below) exists for devices that cannot use TFTP; it is
-cleartext too, password included. A source allowlist restricts network access; it does not identify
-a user.
+TFTP has no authentication or encryption. Use it only on networks you control, never for CUI. Where the device
+supports SCP, SFTP, HTTPS or FTPS, serve with that encrypted mode instead (below). FTP mode exists for devices that
+can use neither; it is cleartext too, password included. A source allowlist restricts network access; it does not
+identify a user.
+
+ZTG TFTP is not FedRAMP authorized and has not been assessed or validated for CMMC. Its encrypted modes use only
+FIPS 140-3 approved algorithms, through the Go Cryptographic Module in FIPS 140-3 mode (release builds link module
+v1.0.0, CMVP certificate #5247). That describes the cryptography, not an authorization of the tool; whether a
+transfer may carry CUI is your organization's decision under its own SSP.
 
 ## Build
 
@@ -77,8 +82,40 @@ The session prints a one-time user and password; type them into the device, for 
 stop working when the session ends. FTP listens on TCP 21 unless `--port` says otherwise. Everything else works as
 in TFTP mode: read-only root, allowlist, time box, optional private drop box for `STOR`, approved-image manifests and
 audit records. Deleting, renaming and creating anything is refused. Active mode connects only back to the client's
-own address. FTPS is not offered (FortiOS cannot use it), and FTP mode does not run as a service. See
-[docs/design.md](docs/design.md) section 16 for the details and section 11 for the CMMC implications.
+own address. FTP mode does not run as a service. See [docs/design.md](docs/design.md) section 16 for the details and
+section 11 for the CMMC implications.
+
+## Encrypted modes: FTPS, HTTPS, SCP and SFTP
+
+Each encrypted mode replaces TFTP for a session, like FTP mode, with the same read-only root, allowlist, time box,
+private drop box, approved-image manifests and audit records, and one-time credentials that exist only in memory.
+No risk acceptance is needed; every encrypted session states that ZTG TFTP is not FedRAMP authorized or CMMC
+validated, in the app, the CLI and each audit record.
+
+```sh
+ztg-tftp serve --protocol https --bind 192.168.1.10 --allow 192.168.1.99/32 ./images
+ztg-tftp serve --protocol scp --upload ./collected ./images
+ztg-tftp serve --protocol sftp ./images
+ztg-tftp serve --protocol ftps --passive-ports 50000-50100 ./images
+ztg-tftp serve --protocol https --cert server.pem --key server.key ./images
+```
+
+| Mode | Port | For | Notes |
+| --- | --- | --- | --- |
+| HTTPS | TCP 443 | Devices that download from a URL, such as FortiOS `execute restore image url` | Sign in with HTTP Basic, or put the one-time password first in the path: `https://192.168.1.10/<password>/FGT_100F-v7.6.4.out`. PUT uploads go to the drop box |
+| SCP | TCP 22 | Devices with an SCP client, including FortiOS image and configuration restore | Device downloads (`scp -f`) and uploads to the drop box (`scp -t`); no shell, forwarding or recursion |
+| SFTP | TCP 22 | Devices and tools with an SFTP client | Read and list, upload new files to the drop box; rename, delete and folder changes are refused |
+| FTPS | TCP 21 | Devices with explicit FTPS (AUTH TLS) | TLS is required before sign-in and on every data connection; implicit FTPS is not offered |
+
+The session prints the one-time user and password and a SHA-256 fingerprint: the certificate's for FTPS and HTTPS,
+the SSH host key's for SCP and SFTP. Compare it with what the device shows before you trust the session. Each
+session makes a new ECDSA P-256 certificate or host key; a device that checks certificates against its own trust
+store needs `--cert` and `--key` with a certificate it trusts (ECDSA P-256 or larger, or RSA 2048 or larger). Check
+which sources your device's firmware accepts, for example `execute restore image ?` on FortiOS.
+
+Cryptography is pinned to approved algorithms: TLS 1.2 or later with ECDHE and AES-GCM, and SSH with NIST-curve
+ECDH, AES-CTR and HMAC-SHA2. Clients that offer only X25519, ChaCha20-Poly1305 or RSA key exchange cannot connect.
+The modes refuse to start unless FIPS 140-3 mode is on. See [docs/design.md](docs/design.md) section 19.
 
 Every request produces a completion or refusal audit record. Refusals are capped at ten records per source per
 second, with suppressed counts on the next permitted record or at shutdown. A failed audit write stops the session.
@@ -170,7 +207,7 @@ upload tests and checks the native owner-only DACLs, locking and atomic commits.
 
 ## Desktop app
 
-Build the Windows desktop app and CLI with `app/build-windows.sh 0.5.0 amd64 dist/windows`
+Build the Windows desktop app and CLI with `app/build-windows.sh 0.6.0 amd64 dist/windows`
 from `tftp/` (Go must be on PATH). The app uses the same pinned Wails v2 version as Scanner.
 `ZTGTFTP.exe` needs Microsoft Edge WebView2 Runtime. It provides interface and folder selection,
 finite sessions with Extend/Stop, live byte counts/rates and negotiated options, collected-file
@@ -194,7 +231,7 @@ Ports 69 and 21 are below 1024. The package's postinst grants `/usr/bin/ztg-tftp
 so a technician never runs either as root. File capabilities are not inherited across `exec`, so
 WebKitGTK's helper processes do not get it. `sudo setcap -r /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop`
 removes it; sessions then need a port of 1024 or higher. The package changes no firewall settings and
-installs no service: allow inbound UDP 69 or TCP 21 in ufw or firewalld yourself, and for service mode
+installs no service: allow inbound UDP 69, or TCP 21, 22 or 443 for the mode you use, in ufw or firewalld yourself, and for service mode
 copy [service/ztg-tftp.service](service/ztg-tftp.service), changing `ExecStart` to `/usr/bin/ztg-tftp`.
 
 The packages are not code-signed. Verify them against `SHA256SUMS.txt` and the release's provenance
@@ -246,7 +283,7 @@ executables, then signs the desktop app, CLI and MSI in the existing `tools-sign
 The release job tests signed packages on Windows before publishing attested downloads. Releases
 include an x64 MSI, portable ZIP, Linux .deb packages for amd64 and arm64 (built and tested
 without a signing identity, not code-signed), CycloneDX SBOM, third-party license texts and SHA-256 sums.
-The MSI adds inbound UDP (TFTP) and TCP (FTP mode) program rules on Domain and Private profiles only and removes them on
+The MSI adds inbound UDP (TFTP) and TCP (FTP, FTPS, HTTPS, SCP and SFTP modes) program rules on Domain and Private profiles only and removes them on
 uninstall. It installs no service. The portable ZIP changes no firewall settings.
 Signing and publication run only by a manual workflow dispatch from main, subject to the signing
 environment's configured approvals. Local and pull-request binaries remain unsigned.

@@ -22,7 +22,7 @@ func firewallCommand(args []string) error {
 	dir := filepath.Dir(exe)
 	netsh := filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe")
 	for _, app := range []string{"ZTGTFTP.exe", "ztg-tftp.exe"} {
-		// UDP serves TFTP; TCP serves FTP mode's control and data connections (design section 16).
+		// UDP serves TFTP; TCP serves FTP, FTPS, HTTPS, SCP and SFTP modes (design sections 16 and 19).
 		// The UDP rule keeps its original name so that older versions' uninstallers still find it.
 		for _, protocol := range []string{"UDP", "TCP"} {
 			name := "ZTG TFTP " + app + " {2082e148-404e-4a7c-8477-f7472143b644}"
