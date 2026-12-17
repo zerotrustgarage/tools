@@ -83,18 +83,25 @@ function Save-Screen([string] $name) {
 function Assert-Launches([string] $how, [string[]] $arguments, [string] $expectTitle) {
   $p = if ($arguments) { Start-Process -FilePath $exe -ArgumentList $arguments -PassThru } else { Start-Process -FilePath $exe -PassThru }
   $title = ''
-  for ($i = 0; $i -lt 40 -and $title -notlike "*$expectTitle*"; $i++) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  # The first WebView2 start on a fresh runner has taken more than 20 s on some
+  # images (December 2026), so allow 60 s and log the time to see the trend.
+  while ($clock.Elapsed.TotalSeconds -lt 60 -and $title -notlike "*$expectTitle*") {
     Start-Sleep -Milliseconds 500
     if ($p.HasExited) { Fail "${how}: the app exited with code $($p.ExitCode)" }
     $p.Refresh()
     $title = $p.MainWindowTitle
   }
-  if ($title -notlike "*$expectTitle*") { Fail "${how}: window title is '$title', expected it to contain '$expectTitle'" }
+  if ($title -notlike "*$expectTitle*") {
+    Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, StartTime, CPU, WorkingSet64 -AutoSize | Out-String | Write-Host
+    Fail "${how}: window title is '$title' after $([int]$clock.Elapsed.TotalSeconds) s, expected it to contain '$expectTitle'"
+  }
+  $readyAfter = $clock.Elapsed.TotalSeconds
   Start-Sleep -Seconds 2
   Save-Screen ($how -replace '[^A-Za-z0-9-]', '-')
   Stop-Process -Id $p.Id -Force
   $p.WaitForExit()
-  Ok "$how launched; window title '$title'"
+  Ok ("{0} launched in {1:N1} s; window title '{2}'" -f $how, $readyAfter, $title)
 }
 
 # ---- WebView2 Runtime: the installers refuse without it -----------------------------------

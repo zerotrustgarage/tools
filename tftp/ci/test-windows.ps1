@@ -69,14 +69,22 @@ function Assert-Payload([string] $dir, [string] $version) {
   $p = Start-Process (Join-Path $dir 'ZTGTFTP.exe') -PassThru
   try {
     $ready = $false
-    for ($i = 0; $i -lt 60; $i++) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    # The first WebView2 start on a fresh runner has taken more than 30 s on some
+    # images (December 2026), so allow 90 s and log the time to see the trend.
+    while ($clock.Elapsed.TotalSeconds -lt 90) {
       Start-Sleep -Milliseconds 500
       $p.Refresh()
       if ($p.HasExited) { throw "Desktop app exited: $($p.ExitCode)" }
       # Only the frontend sets this versioned title after calling the Go binding.
       if ($p.MainWindowTitle -like "ZTG TFTP $version+*") { $ready = $true; break }
     }
-    if (-not $ready) { throw 'Desktop frontend did not become ready' }
+    if (-not $ready) {
+      Write-Host "Window title: '$($p.MainWindowTitle)'"
+      Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, StartTime, CPU, WorkingSet64 -AutoSize | Out-String | Write-Host
+      throw "Desktop frontend did not become ready within $([int]$clock.Elapsed.TotalSeconds) s"
+    }
+    Write-Host ("ok: desktop frontend ready after {0:N1} s" -f $clock.Elapsed.TotalSeconds)
   } finally {
     if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
   }
