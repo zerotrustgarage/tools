@@ -986,3 +986,43 @@ func TestOpenSSHInterop(t *testing.T) {
 		}
 	})
 }
+
+// TestSFTPBoundsUploadsAndAuditsLookups covers the security review findings: open uploads reserve
+// drop box space, so a channel holds at most two and idle ones are discarded; refused lookups are
+// audited; a read closed partway is not recorded as complete.
+func TestSFTPBoundsUploadsAndAuditsLookups(t *testing.T) {
+	defer server.SetSFTPWriteIdle(200 * time.Millisecond)()
+	c := sshConfig(t, server.SFTP, true)
+	s, log := start(t, c)
+	l := mustDial(t, s.Addresses()[0], c)
+	f := openSFTP(t, l.client)
+	create := uint32(0x02 | 0x08)
+	f.handle(server.SFTPRequest{Type: 3, Path: "a.cfg", Flags: create})
+	f.handle(server.SFTPRequest{Type: 3, Path: "b.cfg", Flags: create})
+	if code, msg := f.status(server.SFTPRequest{Type: 3, Path: "c.cfg", Flags: create}); code != 4 || !strings.Contains(msg, "Close an upload") {
+		t.Fatalf("third open upload: %d %s", code, msg)
+	}
+	time.Sleep(300 * time.Millisecond)
+	// The idle uploads are discarded before this request, so a new one fits.
+	f.handle(server.SFTPRequest{Type: 3, Path: "c.cfg", Flags: create})
+
+	if code, _ := f.status(server.SFTPRequest{Type: 17, Path: "/no/such.bin"}); code != 2 {
+		t.Fatalf("stat of a missing name: %d", code)
+	}
+	h := f.handle(server.SFTPRequest{Type: 3, Path: "/fw/image.bin", Flags: 1})
+	if b, _ := f.data(h, 0, 100); len(b) != 100 {
+		t.Fatalf("read %d bytes", len(b))
+	}
+	f.status(server.SFTPRequest{Type: 4, Path: h})
+	l.client.Close()
+
+	seen := map[string]int{}
+	for _, r := range records(t, s, log) {
+		seen[r.Op+"/"+r.Result+"/"+r.Reason]++
+	}
+	for k, n := range map[string]int{"write/aborted/upload-idle": 2, "write/refused/too-many-uploads": 1, "stat/refused/not-found": 1, "read/aborted/partial-read": 1} {
+		if seen[k] != n {
+			t.Errorf("%s: %d records, want %d (%v)", k, seen[k], n, seen)
+		}
+	}
+}

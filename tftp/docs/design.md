@@ -452,6 +452,19 @@ show nominal read-only permissions and no owner or group; reads may use any offs
 one sequential pass covers the file; handles still open when a channel closes are audited as aborted and their
 uploads discarded.
 
+Security review (December 17, 2026), fixed before release:
+
+- HTTPS: without Basic auth, a first path segment counts as a sign-in attempt only when it is shaped like a session
+  password (20 characters from the credential alphabet). Browsers, wget and PowerShell request `/fw/image.bin`
+  without credentials before the challenge, and those requests had counted toward the lockout. The failure table is
+  capped at 4096 sources; past that, new sources share one count.
+- FTPS: each control connection has its own TLS session ticket key, and a data connection must resume that session
+  (as vsftpd's `require_ssl_reuse` does), so another host behind the same address that races for the passive port
+  gets nothing. curl and the Go test client resume as required.
+- SFTP: a channel holds at most two open uploads, each reserving the per-upload cap, and an upload with no WRITE for
+  a minute is discarded. Refused STAT, LSTAT and REALPATH lookups are audited. A read closed before the end of the
+  file is recorded as aborted with reason `partial-read`.
+
 Dependency: SCP and SFTP use `golang.org/x/crypto/ssh` v0.58.0, the first cryptographic dependency outside the
 standard library, justified in its commit (14 days public, same `x/sys` pin, no relevant advisory). SFTP is written
 here rather than taken from a library, as FTP was, so that only the permitted operations exist.

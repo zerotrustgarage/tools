@@ -30,6 +30,9 @@ func ftpsConfig(t *testing.T, upload bool) server.Config {
 // pinned trusts exactly the session's certificate, as a technician does by comparing fingerprints.
 func pinned(s *server.Server, cache tls.ClientSessionCache) *tls.Config {
 	return &tls.Config{
+		// A fixed name keys the session cache, so data connections on other ports resume the control
+		// connection's session, as FTPS clients do and the server requires.
+		ServerName:         "ztg-tftp-session",
 		InsecureSkipVerify: true,
 		ClientSessionCache: cache,
 		VerifyConnection: func(cs tls.ConnectionState) error {
@@ -141,12 +144,25 @@ func TestFTPSSession(t *testing.T) {
 	if code, _ := f.read(); code != 425 {
 		t.Fatalf("plain data connection accepted: %d", code)
 	}
+	// A TLS data connection that does not resume this control connection's session, such as another
+	// host behind the same address racing for the passive port, is refused.
+	raced := f.transfer(addr, "RETR top.cfg", 150)
+	other := pinned(s, nil)
+	other.ServerName = "someone-else"
+	if tc := tls.Client(raced, other); tc.Handshake() == nil {
+		if b, _ := io.ReadAll(tc); len(b) > 0 {
+			t.Fatal("a data connection without session reuse received the file")
+		}
+	}
+	if code, _ := f.read(); code != 425 {
+		t.Fatalf("data connection without session reuse accepted: %d", code)
+	}
 	f.cmd(221, "QUIT")
 
 	s.Stop()
 	s.Wait()
 	text := log.String()
-	for _, want := range []string{`"reason":"encrypted-session"`, `"fingerprint":"` + s.Fingerprint(), `"fips140_module"`, `"reason":"bad-credentials"`, `"reason":"data-unprotected"`, `"op":"write"`, `"reason":"tls-handshake-failed"`, "FTPS: encrypted"} {
+	for _, want := range []string{`"reason":"encrypted-session"`, `"fingerprint":"` + s.Fingerprint(), `"fips140_module"`, `"reason":"bad-credentials"`, `"reason":"data-unprotected"`, `"op":"write"`, `"reason":"tls-handshake-failed"`, `"reason":"tls-session-not-resumed"`, "FTPS: encrypted"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("audit lacks %s", want)
 		}

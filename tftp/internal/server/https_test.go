@@ -299,10 +299,16 @@ func TestHTTPSSignIn(t *testing.T) {
 	if resp.StatusCode != 401 || resp.Header.Get("WWW-Authenticate") != `Basic realm="ZTG TFTP"` {
 		t.Fatalf("no credentials: %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
 	}
+	// Browsers, wget and PowerShell send each first request without credentials and add Basic after
+	// the 401. Ordinary paths in folders must not count toward the lockout (review finding).
+	for i := 0; i < 12; i++ {
+		h.expect(cl, 401, "GET", "/fw/image.bin", false)
+		h.expect(cl, 404, "GET", "/fw/missing.bin", true)
+	}
 	time.Sleep(1100 * time.Millisecond) // a fresh second of the per-source refusal audit allowance
-	// A wrong token and nine wrong passwords make ten failures; the source is then locked out for the
-	// rest of the session, right password or not.
-	h.expect(cl, 401, "GET", "/wrong-token/top.cfg", false)
+	// A wrong password-shaped token and nine wrong passwords make ten failures; the source is then
+	// locked out for the rest of the session, right password or not.
+	h.expect(cl, 401, "GET", "/AAAAAAAAAAAAAAAAAAAA/top.cfg", false)
 	for i := 0; i < 9; i++ {
 		req, _ := http.NewRequest("GET", "https://"+h.addr+"/top.cfg", nil)
 		req.SetBasicAuth(h.c.User, "wrong-password")
@@ -328,7 +334,9 @@ func TestHTTPSSignIn(t *testing.T) {
 
 	recs := h.records()
 	seen := outcomes(recs)
-	if seen["login/refused/bad-credentials"] != 10 || seen["login/refused/no-credentials"] != 1 {
+	// Only the ten guesses are failures; the challenged requests are no-credentials (rate limited by the
+	// per-source refusal audit allowance, so at least one is recorded).
+	if seen["login/refused/bad-credentials"] != 10 || seen["login/refused/no-credentials"] < 1 {
 		t.Fatalf("%v", seen)
 	}
 	for _, r := range recs {

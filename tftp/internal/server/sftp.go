@@ -81,8 +81,11 @@ const (
 	sftpMaxPacket  = sftpMaxData + 1024 // payload plus header; anything larger closes the channel
 	sftpMaxRead    = 64 << 10           // largest DATA reply
 	sftpMaxHandles = 16                 // open files and folders per channel
-	sftpDirBatch   = 64                 // entries per READDIR reply
-	sftpMaxHandle  = 256                // longest handle string the protocol allows
+	// Each open upload reserves the drop box's per-upload cap until it is closed, so a channel may hold
+	// only two, and one that receives no WRITE for a minute is discarded (design section 19).
+	sftpMaxWrites  = 2
+	sftpDirBatch   = 64  // entries per READDIR reply
+	sftpMaxHandle  = 256 // longest handle string the protocol allows
 	sftpNotAllowed = "Not permitted: uploads go to a private drop box and nothing is changed or deleted."
 )
 
@@ -306,10 +309,11 @@ type openHandle struct {
 	next     int
 	progress io.Writer // read: counts bytes into progress events; write: the drop box upload
 	hash     hash.Hash
-	pos      int64 // read: end of the sequential run from offset 0; write: bytes written
-	size     int64 // read: size when opened
-	random   bool  // read: some read did not continue the sequential run
-	failed   error // write: the upload can no longer be committed
+	pos      int64     // read: end of the sequential run from offset 0; write: bytes written
+	size     int64     // read: size when opened
+	random   bool      // read: some read did not continue the sequential run
+	failed   error     // write: the upload can no longer be committed
+	active   time.Time // write: when the handle opened or last received a WRITE
 }
 
 type sftpSession struct {
@@ -378,10 +382,12 @@ func (v *sftpSession) status(id, code uint32, text string) error {
 
 // handle answers one request; a returned error means the channel failed.
 func (v *sftpSession) handle(p sftpPacket) error {
+	v.sweep(time.Now())
 	switch p.Type {
 	case sftpRealpath:
 		name, e := virtualPath(p.Path)
 		if e != nil {
+			v.k.refuse("stat", ftpwire.Printable(p.Path), "name-policy", nil)
 			return v.status(p.ID, sftpNoSuchFile, "No such file.")
 		}
 		return v.send(newSFTPOut(sftpName, p.ID).u32(1).str("/" + name).str("/" + name).attrs(fileAttrs{}))
@@ -392,6 +398,8 @@ func (v *sftpSession) handle(p sftpPacket) error {
 			entry, e = v.k.s.store.Stat(name)
 		}
 		if e != nil {
+			// A refused lookup may be probing names, so it is audited like a refused HTTPS HEAD.
+			v.k.refuse("stat", ftpwire.Printable(p.Path), "not-found", nil)
 			return v.status(p.ID, sftpNoSuchFile, "No such file.")
 		}
 		return v.send(newSFTPOut(sftpAttrs, p.ID).attrs(entryAttrs(entry)))
@@ -625,6 +633,10 @@ func (v *sftpSession) openWrite(p sftpPacket) error {
 		r.Reason = "too-many-handles"
 		return refuse(sftpFailure, "Too many open handles.")
 	}
+	if v.writes() >= sftpMaxWrites {
+		r.Reason = "too-many-uploads"
+		return refuse(sftpFailure, "Close an upload before starting another.")
+	}
 	upload, e := v.k.s.drop.Begin(v.k.peer.Addr(), name, -1)
 	if e != nil {
 		r.Reason = "upload-unavailable"
@@ -633,7 +645,7 @@ func (v *sftpSession) openWrite(p sftpPacket) error {
 		}
 		return refuse(sftpFailure, "Upload unavailable: "+r.Reason+".")
 	}
-	h := &openHandle{kind: handleWrite, record: r, started: started, upload: upload, hash: sha256.New()}
+	h := &openHandle{kind: handleWrite, record: r, started: started, upload: upload, hash: sha256.New(), active: time.Now()}
 	h.progress = v.k.s.progressWriter(upload, r)
 	id, _ := v.add(h)
 	return v.send(newSFTPOut(sftpHandle, p.ID).str(id))
@@ -653,6 +665,7 @@ func (v *sftpSession) write(p sftpPacket) error {
 		h.failed = errSFTPOutOfOrder
 		return v.status(p.ID, sftpFailure, "out-of-order writes are not supported")
 	}
+	h.active = time.Now()
 	n, e := h.progress.Write(p.Data)
 	h.hash.Write(p.Data[:n])
 	h.pos += int64(n)
@@ -705,6 +718,10 @@ func (v *sftpSession) finishHandle(h *openHandle, lost string) error {
 		}
 		if !h.random && h.pos == h.size {
 			r.SHA256 = hex.EncodeToString(h.hash.Sum(nil))
+		} else if !h.random && lost == "" {
+			// Closed after reading only the start of the file: say so rather than complete.
+			r.Result, r.Reason = "aborted", "partial-read"
+			r.Options = map[string]string{"reads": "partial; no digest"}
 		} else {
 			r.Options = map[string]string{"reads": "partial or out of order; no digest"}
 		}
@@ -748,5 +765,31 @@ func (v *sftpSession) closeAll() {
 	for id, h := range v.handles {
 		delete(v.handles, id)
 		v.finishHandle(h, lost)
+	}
+}
+
+// sftpWriteIdle is how long an open upload may go without a WRITE; tests shorten it.
+var sftpWriteIdle = time.Minute
+
+// writes counts the channel's open uploads.
+func (v *sftpSession) writes() int {
+	n := 0
+	for _, h := range v.handles {
+		if h.kind == handleWrite {
+			n++
+		}
+	}
+	return n
+}
+
+// sweep discards uploads that have received no WRITE for sftpWriteIdle, releasing their drop box
+// reservation. It runs before each request; a channel that sends nothing at all is closed by the
+// connection's idle timeout, which discards its uploads too.
+func (v *sftpSession) sweep(now time.Time) {
+	for id, h := range v.handles {
+		if h.kind == handleWrite && now.Sub(h.active) > sftpWriteIdle {
+			delete(v.handles, id)
+			v.finishHandle(h, "upload-idle")
+		}
 	}
 }

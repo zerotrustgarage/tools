@@ -236,6 +236,10 @@ func (h *httpsHandler) signIn(w http.ResponseWriter, r *http.Request, c *httpsCo
 	// even when one source signs in over several connections at once.
 	l := h.lockout
 	l.mu.Lock()
+	if _, known := l.failures[src]; !known && len(l.failures) >= httpsMaxLockouts {
+		// The table is full: further new sources share one count, so it never grows past the cap.
+		src = netip.Addr{}
+	}
 	if l.failures[src] >= httpsMaxFailures {
 		l.mu.Unlock()
 		rec := c.base(h.s, "login", "", r.Method)
@@ -249,7 +253,10 @@ func (h *httpsHandler) signIn(w http.ResponseWriter, r *http.Request, c *httpsCo
 	gotUser, gotPass := sha256.Sum256([]byte(user)), sha256.Sum256([]byte(pass))
 	tokenOK := hasToken && subtle.ConstantTimeCompare(gotToken[:], h.wantPass[:]) == 1
 	basicOK := basic && subtle.ConstantTimeCompare(gotUser[:], h.wantUser[:])&subtle.ConstantTimeCompare(gotPass[:], h.wantPass[:]) == 1
-	attempted := basic || hasToken
+	// Without Basic auth, a first path segment counts as a sign-in attempt only when it is shaped like a
+	// session password. Browsers, wget and PowerShell send their first request without credentials and
+	// add them after the 401; their ordinary paths (/fw/image.bin) must not count toward the lockout.
+	attempted := basic || hasToken && tokenShaped(token)
 	if !tokenOK && !basicOK && attempted {
 		l.failures[src]++
 	}
@@ -514,4 +521,20 @@ func (h *httpsHandler) put(w http.ResponseWriter, r *http.Request, c *httpsConn,
 		w.Header().Set("Connection", "close")
 	}
 	reply(w, code, text)
+}
+
+// httpsMaxLockouts bounds the per-source failure table, like the guard's own source table.
+const httpsMaxLockouts = 4096
+
+// tokenShaped reports whether a path segment could be a session password from Credentials().
+func tokenShaped(t string) bool {
+	if len(t) != 20 {
+		return false
+	}
+	for i := 0; i < len(t); i++ {
+		if !strings.ContainsRune(credentialAlphabet, rune(t[i])) {
+			return false
+		}
+	}
+	return true
 }

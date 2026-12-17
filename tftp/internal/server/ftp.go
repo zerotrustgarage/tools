@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -122,9 +123,10 @@ type ftpConn struct {
 	epsvAll     bool
 	pasv        *net.TCPListener
 	active      netip.AddrPort
-	secured     bool // FTPS: the control connection runs over TLS
-	pbsz        bool // FTPS: PBSZ 0 received
-	protected   bool // FTPS: PROT P received; data connections run over TLS
+	secured     bool        // FTPS: the control connection runs over TLS
+	pbsz        bool        // FTPS: PBSZ 0 received
+	protected   bool        // FTPS: PROT P received; data connections run over TLS
+	tls         *tls.Config // FTPS: this control connection's TLS settings and session ticket key
 }
 
 // control is the current control connection, for the goroutine that ends the session.
@@ -587,7 +589,7 @@ func (f *ftpConn) retr(arg string) bool {
 	}
 	stream, e := f.stream(data)
 	if e != nil {
-		r.Result, r.Reason = "aborted", "tls-handshake-failed"
+		r.Result, r.Reason = "aborted", tlsFailure(e)
 		return f.reply(425, "TLS on the data connection failed.") == nil
 	}
 	h := sha256.New()
@@ -660,7 +662,7 @@ func (f *ftpConn) stor(arg string) bool {
 	}
 	stream, e := f.stream(data)
 	if e != nil {
-		r.Result, r.Reason = "aborted", "tls-handshake-failed"
+		r.Result, r.Reason = "aborted", tlsFailure(e)
 		return f.reply(425, "TLS on the data connection failed.") == nil
 	}
 	defer stream.Close()
@@ -745,7 +747,7 @@ func (f *ftpConn) list(c ftpwire.Command) bool {
 	}
 	stream, e := f.stream(data)
 	if e != nil {
-		r.Result, r.Reason = "aborted", "tls-handshake-failed"
+		r.Result, r.Reason = "aborted", tlsFailure(e)
 		return f.reply(425, "TLS on the data connection failed.") == nil
 	}
 	var b strings.Builder

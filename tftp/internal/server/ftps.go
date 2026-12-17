@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"io"
@@ -18,7 +19,10 @@ import (
 // run over TLS (PROT P) before a listing or transfer. CCC, which would drop back to cleartext, is
 // refused. Implicit FTPS (a TLS-only port, usually 990) is not offered.
 
-var errUnprotected = errors.New("data connection not protected")
+var (
+	errUnprotected = errors.New("data connection not protected")
+	errNotResumed  = errors.New("data connection did not resume the control connection's TLS session")
+)
 
 const ftpsHandshake = 30 * time.Second
 
@@ -45,7 +49,18 @@ func (f *ftpConn) security(c ftpwire.Command) bool {
 		if f.reply(234, "Starting TLS.") != nil {
 			return false
 		}
-		t := tls.Server(f.conn, f.s.tlsConfig)
+		// Each control connection gets its own session ticket key, and a data connection must resume a
+		// session issued on it (as vsftpd's require_ssl_reuse does). Another host behind the same
+		// address that races for the passive port cannot complete that, so it never receives a file or
+		// supplies an upload.
+		cfg := f.s.tlsConfig.Clone()
+		var key [32]byte
+		if _, e := rand.Read(key[:]); e != nil {
+			return false
+		}
+		cfg.SetSessionTicketKeys([][32]byte{key})
+		f.tls = cfg
+		t := tls.Server(f.conn, cfg)
 		t.SetDeadline(time.Now().Add(ftpsHandshake))
 		if e := t.HandshakeContext(f.ctx); e != nil {
 			r := f.base("login", "")
@@ -96,10 +111,14 @@ func (f *ftpConn) stream(data net.Conn) (io.ReadWriteCloser, error) {
 	if !f.ftps() {
 		return data, nil
 	}
-	t := tls.Server(data, f.s.tlsConfig)
+	t := tls.Server(data, f.tls)
 	if e := t.HandshakeContext(f.ctx); e != nil {
 		data.Close()
 		return nil, e
+	}
+	if !t.ConnectionState().DidResume {
+		t.Close()
+		return nil, errNotResumed
 	}
 	return t, nil
 }
@@ -112,4 +131,12 @@ func (f *ftpConn) dataRefused(r *audit.Record, e error) bool {
 	}
 	r.Reason = "data-connection-failed"
 	return f.reply(425, "Cannot open a data connection.") == nil
+}
+
+// tlsFailure names why a data connection's TLS failed, for the audit record.
+func tlsFailure(e error) string {
+	if errors.Is(e, errNotResumed) {
+		return "tls-session-not-resumed"
+	}
+	return "tls-handshake-failed"
 }
