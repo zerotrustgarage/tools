@@ -54,6 +54,7 @@
 .secure strong{color:var(--accent)}
 .secure p{font-size:12px;margin:6px 0 10px}
 .secure .validated{color:var(--medium)}
+.secure .hint{color:var(--muted);margin:4px 0 0}
 .notice.secure{color:var(--accent)}
 .notice.cleartext{color:var(--high)}
 [hidden]{display:none!important}

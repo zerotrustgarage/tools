@@ -74,3 +74,25 @@ func TestFTPSessionCredentialsAndRisk(t *testing.T) {
 		t.Fatal("FTP session audit carries the wrong protocol label")
 	}
 }
+
+// TestFTPSReuseOptOutReachesTheServer checks that the desktop's FTPS opt-out is passed to the server,
+// shown in the snapshot and recorded in the session audit record, and is refused for other modes.
+func TestFTPSReuseOptOutReachesTheServer(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "images")
+	os.Mkdir(root, 0700)
+	s := New()
+	r := Request{Root: root, Bind: "127.0.0.1", Port: 0, Minutes: 1, Protocol: "sftp", AllowNoTLSReuse: true}
+	if e := s.Start(context.Background(), r); e == nil {
+		s.Stop()
+		t.Fatal("SFTP started with the FTPS-only opt-out")
+	}
+	r.Protocol = "ftps"
+	if e := s.Start(context.Background(), r); e != nil {
+		t.Fatal(e)
+	}
+	defer s.Stop()
+	v := s.Snapshot()
+	if !v.NoTLSReuse || len(v.Records) == 0 || v.Records[0].Options["tls_reuse"] != "not-required" {
+		t.Fatalf("snapshot %+v", v)
+	}
+}

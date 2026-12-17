@@ -113,6 +113,8 @@ func (s *Server) validateCredentialed(service bool) error {
 		return errors.New("FTP sends the password and files in cleartext: accept that risk to start an FTP session")
 	case c.Protocol != FTP && c.AcceptCleartext:
 		return errors.New("cleartext acceptance applies to FTP mode only")
+	case c.Protocol != FTPS && c.AllowNoTLSReuse:
+		return errors.New("relaxing TLS session reuse applies to FTPS mode only")
 	case c.User == "" || len(c.Password) < 16:
 		return fmt.Errorf("%s mode requires one-time credentials", n)
 	case c.SinglePort || len(c.Remap) > 0 || len(c.Templates) > 0:
@@ -161,6 +163,9 @@ func (s *Server) startTCP(ctx context.Context, addrs []netip.Addr) error {
 		r.Reason = "encrypted-session"
 		r.Options["fingerprint"] = s.fingerprint
 		r.Options["fips140_module"] = version
+	}
+	if s.config.AllowNoTLSReuse {
+		r.Options["tls_reuse"] = "not-required"
 	}
 	s.record(r)
 	if e := s.log.Err(); e != nil {

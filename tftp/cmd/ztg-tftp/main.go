@@ -84,11 +84,12 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs.Int64Var(&c.UploadMax, "upload-max", store.DefaultUploadMax, "maximum bytes per upload (default 256 MiB)")
 	fs.Uint64Var(&c.FreeFloor, "free-floor", store.DefaultFreeFloor, "minimum free bytes to preserve in the drop box (must be positive)")
 	var allow, dir, scannerExport, passive string
-	var acceptCleartext bool
+	var acceptCleartext, noTLSReuse bool
 	fs.StringVar(&c.Protocol, "protocol", server.TFTP, "tftp; ftp (cleartext, requires --accept-cleartext); or the encrypted ftps, https, scp or sftp")
 	fs.StringVar(&c.CertFile, "cert", "", "FTPS and HTTPS only: PEM certificate to present instead of a per-session one")
 	fs.StringVar(&c.KeyFile, "key", "", "FTPS and HTTPS only: PEM private key for --cert (ECDSA P-256 or larger, or RSA 2048 or larger)")
 	fs.BoolVar(&acceptCleartext, "accept-cleartext", false, "FTP only: accept that the password and files cross the network unencrypted")
+	fs.BoolVar(&noTLSReuse, "allow-no-tls-reuse", false, "FTPS only: accept data connections that do not resume the control connection's TLS session (curl on Windows and other Schannel clients); the data connection must still come from the signed-in address")
 	fs.StringVar(&passive, "passive-ports", "", "FTP and FTPS only: passive data port range for firewalls, for example 50000-50100 (default: any free port)")
 	fs.StringVar(&c.Manifest, "manifest", "", "JSON approved-image manifest; serve only verified SHA-256 snapshots")
 	fs.StringVar(&scannerExport, "scanner", "", "ZTG Scanner JSON export; allow only hosts marked up")
@@ -120,6 +121,10 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if c.Protocol != server.FTP && acceptCleartext {
 		return errors.New("--accept-cleartext applies to --protocol ftp only")
 	}
+	if noTLSReuse && c.Protocol != server.FTPS {
+		return errors.New("--allow-no-tls-reuse applies to --protocol ftps only")
+	}
+	c.AllowNoTLSReuse = noTLSReuse
 	if passive != "" && c.Protocol != server.FTP && c.Protocol != server.FTPS {
 		return errors.New("--passive-ports applies to --protocol ftp and ftps only")
 	}
@@ -222,6 +227,9 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 		fmt.Fprintf(out, "Protocol: %s (encrypted; FIPS 140-3 mode, Go Cryptographic Module %s)\n", server.Name(c.Protocol), module)
 		fmt.Fprintf(out, "Fingerprint (SHA-256): %s\n", s.Fingerprint())
 		fmt.Fprintln(out, "Not FedRAMP authorized; not assessed or validated for CMMC.")
+	}
+	if c.AllowNoTLSReuse {
+		fmt.Fprintln(out, "TLS session reuse: not required; data connections are checked by source address only")
 	}
 	if server.Credentialed(c.Protocol) {
 		fmt.Fprintln(out, "One-time user:", c.User)

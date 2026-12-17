@@ -43,9 +43,14 @@ type Config struct {
 	// one-time credentials; FTP also needs an explicit acceptance of cleartext transfer (design section
 	// 16), and the encrypted ones need FIPS 140-3 mode (section 19). FTP and FTPS may use a passive port
 	// range; FTPS and HTTPS may use the technician's certificate instead of a per-session one.
+	// AllowNoTLSReuse (FTPS only) accepts data connections that do not resume the control connection's
+	// TLS session, for clients such as curl on Windows (Schannel) that cannot; the data connection must
+	// still come from the control connection's address, and the session and each such transfer say so
+	// in the audit log.
 	Protocol               string
 	User, Password         string
 	AcceptCleartext        bool
+	AllowNoTLSReuse        bool
 	AcceptedBy             string
 	PassiveMin, PassiveMax int
 	CertFile, KeyFile      string
@@ -181,7 +186,7 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 			return nil, e
 		}
 	}
-	if !Credentialed(c.Protocol) && (c.CertFile != "" || c.KeyFile != "" || c.User != "" || c.PassiveMin != 0 || c.PassiveMax != 0 || c.AcceptCleartext) {
+	if !Credentialed(c.Protocol) && (c.CertFile != "" || c.KeyFile != "" || c.User != "" || c.PassiveMin != 0 || c.PassiveMax != 0 || c.AcceptCleartext || c.AllowNoTLSReuse) {
 		return nil, errors.New("credentials, certificates, passive ports and cleartext acceptance do not apply to TFTP")
 	}
 	if e := ValidateRules(c.Remap, c.Templates); e != nil {

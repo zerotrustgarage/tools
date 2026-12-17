@@ -52,7 +52,7 @@ func (f *ftpConn) security(c ftpwire.Command) bool {
 		// Each control connection gets its own session ticket key, and a data connection must resume a
 		// session issued on it (as vsftpd's require_ssl_reuse does). Another host behind the same
 		// address that races for the passive port cannot complete that, so it never receives a file or
-		// supplies an upload.
+		// supplies an upload. A session started with AllowNoTLSReuse gives up that protection (see stream).
 		cfg := f.s.tlsConfig.Clone()
 		var key [32]byte
 		if _, e := rand.Read(key[:]); e != nil {
@@ -107,7 +107,9 @@ func (f *ftpConn) security(c ftpwire.Command) bool {
 
 // stream returns the data connection a transfer uses: the connection itself in FTP mode, or a TLS
 // server connection over it in FTPS mode. The handshake runs after the 150 reply, when clients start it.
-func (f *ftpConn) stream(data net.Conn) (io.ReadWriteCloser, error) {
+// A data connection must resume the control connection's TLS session unless the session was started
+// with AllowNoTLSReuse; one accepted without it is marked in the transfer's audit record.
+func (f *ftpConn) stream(data net.Conn, r *audit.Record) (io.ReadWriteCloser, error) {
 	if !f.ftps() {
 		return data, nil
 	}
@@ -117,8 +119,11 @@ func (f *ftpConn) stream(data net.Conn) (io.ReadWriteCloser, error) {
 		return nil, e
 	}
 	if !t.ConnectionState().DidResume {
-		t.Close()
-		return nil, errNotResumed
+		if !f.s.config.AllowNoTLSReuse {
+			t.Close()
+			return nil, errNotResumed
+		}
+		r.Options["tls_resumed"] = "no"
 	}
 	return t, nil
 }

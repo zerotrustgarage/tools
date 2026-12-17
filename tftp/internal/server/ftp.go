@@ -587,7 +587,7 @@ func (f *ftpConn) retr(arg string) bool {
 		r.Result, r.Reason = "aborted", "control-connection-lost"
 		return false
 	}
-	stream, e := f.stream(data)
+	stream, e := f.stream(data, &r)
 	if e != nil {
 		r.Result, r.Reason = "aborted", tlsFailure(e)
 		return f.reply(425, "TLS on the data connection failed.") == nil
@@ -660,7 +660,7 @@ func (f *ftpConn) stor(arg string) bool {
 		r.Result, r.Reason = "aborted", "control-connection-lost"
 		return false
 	}
-	stream, e := f.stream(data)
+	stream, e := f.stream(data, &r)
 	if e != nil {
 		r.Result, r.Reason = "aborted", tlsFailure(e)
 		return f.reply(425, "TLS on the data connection failed.") == nil
@@ -745,7 +745,7 @@ func (f *ftpConn) list(c ftpwire.Command) bool {
 		r.Result, r.Reason = "aborted", "control-connection-lost"
 		return false
 	}
-	stream, e := f.stream(data)
+	stream, e := f.stream(data, &r)
 	if e != nil {
 		r.Result, r.Reason = "aborted", tlsFailure(e)
 		return f.reply(425, "TLS on the data connection failed.") == nil

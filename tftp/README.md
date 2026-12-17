@@ -114,6 +114,13 @@ store needs `--cert` and `--key` with a certificate it trusts (ECDSA P-256 or la
 which sources your device's firmware accepts, for example `execute restore image ?` on FortiOS. The SSH host key
 fingerprint uses OpenSSH's `SHA256:` form. OpenSSH 9 and later need `scp -O` for SCP mode, or use SFTP mode.
 
+FTPS ties each data connection to the signed-in control connection by requiring it to reuse that connection's TLS
+session, as FileZilla, WinSCP, lftp and curl built on OpenSSL do. Clients that start a new TLS session for each data
+connection, such as curl on Windows (Schannel), get `425` and an audit record with reason `tls-session-not-resumed`.
+For those, start the session with `--allow-no-tls-reuse` (or the app's matching checkbox). Data connections are then
+checked by source address only, so another host behind the same address could take a transfer; the session record
+and each such transfer say so in the audit log. Prefer HTTPS, SCP or SFTP where the client supports them.
+
 Cryptography is pinned to approved algorithms: TLS 1.2 or later with ECDHE and AES-GCM, and SSH with NIST-curve
 ECDH, AES-CTR and HMAC-SHA2. Clients that offer only X25519, ChaCha20-Poly1305 or RSA key exchange cannot connect.
 The modes refuse to start unless FIPS 140-3 mode is on. See [docs/design.md](docs/design.md) section 19.

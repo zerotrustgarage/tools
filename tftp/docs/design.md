@@ -460,7 +460,16 @@ Security review (December 17, 2026), fixed before release:
   capped at 4096 sources; past that, new sources share one count.
 - FTPS: each control connection has its own TLS session ticket key, and a data connection must resume that session
   (as vsftpd's `require_ssl_reuse` does), so another host behind the same address that races for the passive port
-  gets nothing. curl and the Go test client resume as required.
+  gets nothing. curl built on OpenSSL and the Go test client resume as required.
+
+FTPS session reuse opt-out (owner decision, December 17, 2026). The PR's native Windows CI showed that curl on
+Windows (8.21.0, Schannel) starts a new TLS session on every FTPS data connection, so the required reuse refuses it.
+The requirement stays on by default. `AllowNoTLSReuse` (CLI `--allow-no-tls-reuse`, an FTPS-only checkbox in the app)
+accepts a data connection that does not resume the session for that one session; the data connection must still come
+from the control connection's address, as in FTP mode. The session record carries `tls_reuse: not-required` and each
+such transfer `tls_resumed: no`; the CLI and the app say that data connections are checked by source address only.
+Other modes refuse the option. The Windows CI test checks both behaviors with that curl: refused and audited by
+default, served with the opt-out.
 - SFTP: a channel holds at most two open uploads, each reserving the per-upload cap, and an upload with no WRITE for
   a minute is discarded. Refused STAT, LSTAT and REALPATH lookups are audited. A read closed before the end of the
   file is recorded as aborted with reason `partial-read`.

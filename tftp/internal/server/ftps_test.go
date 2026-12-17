@@ -221,6 +221,13 @@ func TestFTPSStartRequirements(t *testing.T) {
 		"no credentials":       func(c *server.Config) { c.Password = "" },
 		"certificate only":     func(c *server.Config) { c.CertFile = "cert.pem" },
 		"missing certificate":  func(c *server.Config) { c.CertFile, c.KeyFile = "missing.pem", "missing.key" },
+		"reuse opt-out on FTP": func(c *server.Config) { c.Protocol, c.AcceptCleartext, c.AllowNoTLSReuse = server.FTP, true, true },
+		"reuse opt-out on HTTPS": func(c *server.Config) {
+			c.Protocol, c.Port, c.PassiveMin, c.PassiveMax, c.AllowNoTLSReuse = server.HTTPS, 0, 0, 0, true
+		},
+		"reuse opt-out on TFTP": func(c *server.Config) {
+			c.Protocol, c.User, c.Password, c.AllowNoTLSReuse = server.TFTP, "", "", true
+		},
 	} {
 		c := ftpsConfig(t, false)
 		c.Audit, c.Bind, c.Duration = io.Discard, "127.0.0.1", time.Minute
@@ -238,20 +245,71 @@ func TestFTPSStartRequirements(t *testing.T) {
 	}
 }
 
+// TestFTPSReuseOptOut covers AllowNoTLSReuse: a data connection that does not resume the control
+// connection's TLS session is served, and the session and the transfer say so in the audit log.
+func TestFTPSReuseOptOut(t *testing.T) {
+	c := ftpsConfig(t, false)
+	c.AllowNoTLSReuse = true
+	s, log := start(t, c)
+	addr := s.Addresses()[0]
+	cfg := pinned(s, tls.NewLRUClientSessionCache(4))
+	f := dialFTPS(t, s, cfg)
+	f.login(c)
+	f.cmd(200, "PBSZ 0")
+	f.cmd(200, "PROT P")
+	// No session cache: the data connection runs a full handshake, as Schannel clients do.
+	fresh := pinned(s, nil)
+	fresh.ServerName = "schannel-client"
+	tc := tls.Client(f.transfer(addr, "RETR top.cfg", 150), fresh)
+	got, e := io.ReadAll(tc)
+	want, _ := os.ReadFile(filepath.Join(c.Root, "top.cfg"))
+	if e != nil || !bytes.Equal(got, want) {
+		t.Fatalf("download without session reuse: %v (%d bytes)", e, len(got))
+	}
+	if code, _ := f.read(); code != 226 {
+		t.Fatalf("transfer not completed: %d", code)
+	}
+	f.cmd(221, "QUIT")
+	s.Stop()
+	s.Wait()
+	for _, want := range []string{`"tls_reuse":"not-required"`, `"tls_resumed":"no"`} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("audit lacks %s", want)
+		}
+	}
+}
+
 func TestFTPSCurlInterop(t *testing.T) {
 	curl, e := exec.LookPath("curl")
 	if e != nil {
 		t.Skip("curl not installed")
 	}
+	version, _ := exec.Command(curl, "--version").Output()
+	t.Logf("%s", bytes.SplitN(version, []byte("\n"), 2)[0])
+	// curl built on Schannel (the curl in Windows) starts a new TLS session on each FTPS data
+	// connection. The server refuses that by default, and serves it once AllowNoTLSReuse is set.
+	schannel := bytes.Contains(version, []byte("Schannel"))
 	c := ftpsConfig(t, true)
 	c.UploadMax = 1 << 20
+	c.AllowNoTLSReuse = schannel
 	s, log := start(t, c)
 	addr := s.Addresses()[0]
 	want, _ := os.ReadFile(filepath.Join(c.Root, "fw", "image.bin"))
-	version, _ := exec.Command(curl, "--version").Output()
-	t.Logf("%s", bytes.SplitN(version, []byte("\n"), 2)[0])
 	// --insecure because the session certificate is self-signed; the Go tests pin its fingerprint.
 	base := []string{"--noproxy", "*", "--silent", "--show-error", "--max-time", "20", "--ssl-reqd", "--insecure", "--user", c.User + ":" + c.Password}
+	if schannel {
+		strict := ftpsConfig(t, false)
+		ss, slog := start(t, strict)
+		args := []string{"--noproxy", "*", "--silent", "--max-time", "20", "--ssl-reqd", "--insecure", "--user", strict.User + ":" + strict.Password, "ftp://" + ss.Addresses()[0] + "/top.cfg"}
+		if out, e := exec.Command(curl, args...).Output(); e == nil && len(out) > 0 {
+			t.Fatal("a client that does not reuse the TLS session was served by default")
+		}
+		ss.Stop()
+		ss.Wait()
+		if !strings.Contains(slog.String(), `"reason":"tls-session-not-resumed"`) {
+			t.Fatalf("refusal not audited:\n%s", slog)
+		}
+	}
 	for name, mode := range map[string][]string{"epsv": nil, "pasv": {"--disable-epsv"}} {
 		args := append(append(append([]string{}, base...), mode...), "ftp://"+addr+"/fw/image.bin")
 		out, e := exec.Command(curl, args...).CombinedOutput()

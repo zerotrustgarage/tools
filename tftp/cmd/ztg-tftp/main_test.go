@@ -167,6 +167,8 @@ func TestServeEncryptedPrintsNoticeAndFingerprint(t *testing.T) {
 		{"serve", "--protocol", "ftps", "--accept-cleartext", root},
 		{"serve", "--protocol", "https", "--passive-ports", "50000-50010", root},
 		{"serve", "--protocol", "tftp", "--cert", "c.pem", "--key", "k.pem", root},
+		{"serve", "--protocol", "sftp", "--allow-no-tls-reuse", root},
+		{"serve", "--protocol", "tftp", "--allow-no-tls-reuse", root},
 	} {
 		if e := run(context.Background(), args, io.Discard, io.Discard); e == nil {
 			t.Fatalf("accepted %v", args)
@@ -184,5 +186,16 @@ func TestServeEncryptedPrintsNoticeAndFingerprint(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), server.NotValidated) {
 		t.Error("the notice was not shown before the session started")
+	}
+	if strings.Contains(out.String(), "TLS session reuse") {
+		t.Error("TLS session reuse is relaxed by default")
+	}
+	out.Reset()
+	args = []string{"serve", "--protocol", "ftps", "--allow-no-tls-reuse", "--bind", "127.0.0.1", "--port", "0", "--for", "300ms", "--audit-dir", filepath.Join(base, "audit-relaxed"), root}
+	if e := run(context.Background(), args, &out, &errOut); e != nil {
+		t.Fatal(e, errOut.String())
+	}
+	if !strings.Contains(out.String(), "TLS session reuse: not required") {
+		t.Errorf("the relaxed TLS session reuse is not shown:\n%s", out.String())
 	}
 }

@@ -31,10 +31,12 @@ type Request struct {
 	// Protocol is "tftp" (default), "ftp", or an encrypted mode: "ftps", "https", "scp" or "sftp".
 	// FTP needs AcceptCleartext (design section 16). FTPS and HTTPS may present the technician's
 	// certificate (CertFile and KeyFile, PEM) instead of a per-session one (section 19).
+	// AllowNoTLSReuse (FTPS only) accepts data connections that do not resume the TLS session.
 	Protocol        string `json:"protocol"`
 	AcceptCleartext bool   `json:"accept_cleartext"`
 	CertFile        string `json:"cert"`
 	KeyFile         string `json:"key"`
+	AllowNoTLSReuse bool   `json:"allow_no_tls_reuse"`
 }
 type Snapshot struct {
 	Running   bool           `json:"running"`
@@ -53,6 +55,8 @@ type Snapshot struct {
 	// device, and the Go Cryptographic Module version running in FIPS 140-3 mode.
 	Fingerprint string `json:"fingerprint,omitempty"`
 	FIPSModule  string `json:"fips_module,omitempty"`
+	// NoTLSReuse is set when an FTPS session accepts data connections without TLS session reuse.
+	NoTLSReuse bool `json:"no_tls_reuse,omitempty"`
 }
 type Session struct {
 	writer   *lockedWriter
@@ -103,7 +107,7 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 		return e
 	}
 	r.Root = root
-	c := server.Config{Root: root, Upload: r.Upload, Bind: r.Bind, Port: r.Port, Duration: time.Duration(r.Minutes) * time.Minute, SinglePort: r.SinglePort, Protocol: r.Protocol, CertFile: r.CertFile, KeyFile: r.KeyFile}
+	c := server.Config{Root: root, Upload: r.Upload, Bind: r.Bind, Port: r.Port, Duration: time.Duration(r.Minutes) * time.Minute, SinglePort: r.SinglePort, Protocol: r.Protocol, CertFile: r.CertFile, KeyFile: r.KeyFile, AllowNoTLSReuse: r.AllowNoTLSReuse}
 	if r.Protocol == server.FTP {
 		if !r.AcceptCleartext {
 			return errors.New("FTP sends the password and files in cleartext: accept that risk to start an FTP session")
@@ -161,6 +165,7 @@ func (s *Session) Start(ctx context.Context, r Request) error {
 	if server.Encrypted(c.Protocol) {
 		_, s.snapshot.FIPSModule = server.FIPS()
 	}
+	s.snapshot.NoTLSReuse = c.AllowNoTLSReuse
 	s.mu.Unlock()
 	go func() {
 		e := srv.Wait()
