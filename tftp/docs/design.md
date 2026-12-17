@@ -441,6 +441,17 @@ nothing beyond the sign-in; a refused one is recorded. Requests that net/http re
 request lines, oversized headers) get no record of their own. Every response carries `X-ZTG-Notice` with the
 not-validated notice.
 
+SCP and SFTP details. The host key fingerprint is shown in OpenSSH's form (`SHA256:` and base64), the certificate
+fingerprint in colon hex. Sign-in and the handshake must finish within 60 seconds; a connection that fails before
+sign-in is audited with the reason (for example the client offered none of the pinned algorithms). At most four
+session channels per connection. Global requests, forwarding, pty, shell, agent and X11 requests are refused and
+audited. OpenSSH 9 and later use SFTP for `scp` by default, so against SCP mode they need `scp -O`, or the technician
+serves SFTP mode. In SCP mode an invalid scp command (for example `-r`) gets a protocol error line that explains the
+refusal. Uploads keep the virtual path like FTP `STOR` (`scp -t fw/backup.cfg` stores `fw/backup.cfg`). SFTP listings
+show nominal read-only permissions and no owner or group; reads may use any offset, and the SHA-256 is recorded when
+one sequential pass covers the file; handles still open when a channel closes are audited as aborted and their
+uploads discarded.
+
 Dependency: SCP and SFTP use `golang.org/x/crypto/ssh` v0.58.0, the first cryptographic dependency outside the
 standard library, justified in its commit (14 days public, same `x/sys` pin, no relevant advisory). SFTP is written
 here rather than taken from a library, as FTP was, so that only the permitted operations exist.

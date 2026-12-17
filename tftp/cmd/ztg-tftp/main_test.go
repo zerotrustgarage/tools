@@ -110,7 +110,7 @@ func TestServeFTPRequiresAcceptance(t *testing.T) {
 	os.Mkdir(root, 0700)
 	for _, args := range [][]string{
 		{"serve", "--protocol", "ftp", root},
-		{"serve", "--protocol", "sftp", root},
+		{"serve", "--protocol", "gopher", root},
 		{"serve", "--accept-cleartext", root},
 		{"serve", "--passive-ports", "50000-50010", root},
 		{"serve", "--protocol", "ftp", "--accept-cleartext", "--passive-ports", "50000", root},

@@ -111,7 +111,8 @@ The session prints the one-time user and password and a SHA-256 fingerprint: the
 the SSH host key's for SCP and SFTP. Compare it with what the device shows before you trust the session. Each
 session makes a new ECDSA P-256 certificate or host key; a device that checks certificates against its own trust
 store needs `--cert` and `--key` with a certificate it trusts (ECDSA P-256 or larger, or RSA 2048 or larger). Check
-which sources your device's firmware accepts, for example `execute restore image ?` on FortiOS.
+which sources your device's firmware accepts, for example `execute restore image ?` on FortiOS. The SSH host key
+fingerprint uses OpenSSH's `SHA256:` form. OpenSSH 9 and later need `scp -O` for SCP mode, or use SFTP mode.
 
 Cryptography is pinned to approved algorithms: TLS 1.2 or later with ECDHE and AES-GCM, and SSH with NIST-curve
 ECDH, AES-CTR and HMAC-SHA2. Clients that offer only X25519, ChaCha20-Poly1305 or RSA key exchange cannot connect.

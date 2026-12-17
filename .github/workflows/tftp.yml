@@ -55,8 +55,11 @@ jobs:
           # FTP mode (T7): control-line and data-address parsers; counts measured locally, about 3 s each.
           go test ./internal/ftpwire -run '^$' -fuzz '^FuzzParse$' -fuzztime 200000x -parallel 2
           go test ./internal/ftpwire -run '^$' -fuzz '^FuzzAddress$' -fuzztime 200000x -parallel 2
-          # Encrypted modes (section 19): HTTPS request paths.
+          # Encrypted modes (section 19): HTTPS request paths, SFTP packets, scp commands and SCP control lines.
           go test ./internal/server -run '^$' -fuzz '^FuzzHTTPSPath$' -fuzztime 75000x -parallel 2
+          go test ./internal/server -run '^$' -fuzz '^FuzzSFTPDecode$' -fuzztime 300000x -parallel 2
+          go test ./internal/server -run '^$' -fuzz '^FuzzSCPCommand$' -fuzztime 300000x -parallel 2
+          go test ./internal/server -run '^$' -fuzz '^FuzzSCPControl$' -fuzztime 300000x -parallel 2
       - name: Cross builds (unsigned)
         run: |
           mkdir -p dist
