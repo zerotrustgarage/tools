@@ -7,11 +7,11 @@
 # It goes through the Tauri CLI, as scripts/ci/build-windows.sh does, so the production
 # custom-protocol build embeds the frontend instead of loading it from localhost. --no-bundle:
 # installer/build-deb.sh packages the binary, not Tauri's bundler.
-#   readout/installer/build-linux.sh        # prints the binary's path
+#   readout/installer/build-linux.sh        # prints only the binary's path on stdout; logs go to stderr
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 app=$(cd "$here/.." && pwd)
-(cd "$app/src-tauri" && "$here/../../scripts/ci/install-rust.sh")
+(cd "$app/src-tauri" && "$here/../../scripts/ci/install-rust.sh") >&2
 PATH="$HOME/.cargo/bin:$PATH"
 cd "$app"
 npx tauri build --no-bundle -- --locked >&2
