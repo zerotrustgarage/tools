@@ -37,10 +37,8 @@ const (
 // HTTPSRealm names the session in the Basic challenge.
 const HTTPSRealm = "ZTG TFTP"
 
-// httpsSessions holds the failed sign-in counts of each running HTTPS session. A session bound to
-// several addresses runs one serveHTTPS per listener, and a lockout must cover all of them.
-var httpsSessions sync.Map // *Server to *httpsLockout
-
+// httpsLockout holds a session's failed sign-in counts. A session bound to several addresses runs one
+// serveHTTPS per listener, and a lockout must cover all of them, so it lives on the Server.
 type httpsLockout struct {
 	mu       sync.Mutex
 	failures map[netip.Addr]int
@@ -51,10 +49,8 @@ type httpsLockout struct {
 // accepted has finished, so no handler touches the store after the session closes it.
 func (s *Server) serveHTTPS(ctx context.Context, ln *net.TCPListener) {
 	defer s.wg.Done()
-	v, _ := httpsSessions.LoadOrStore(s, &httpsLockout{failures: map[netip.Addr]int{}})
-	context.AfterFunc(ctx, func() { httpsSessions.Delete(s) })
 	wantUser, wantPass := sha256.Sum256([]byte(s.config.User)), sha256.Sum256([]byte(s.config.Password))
-	h := &httpsHandler{s: s, ctx: ctx, lockout: v.(*httpsLockout), wantUser: wantUser, wantPass: wantPass}
+	h := &httpsHandler{s: s, ctx: ctx, lockout: s.https, wantUser: wantUser, wantPass: wantPass}
 
 	// Advertise only HTTP/1.1 in ALPN, so a client cannot negotiate HTTP/2 or carry a request meant for
 	// another protocol on this certificate. Clone: the session's TLS settings stay as prepared.
@@ -167,7 +163,7 @@ func (h *httpsHandler) closed(c net.Conn) {
 	if !ok || h.ctx.Err() != nil || t.ConnectionState().HandshakeComplete {
 		return
 	}
-	h.s.refuseFTP(audit.Record{Op: "connect", Source: t.RemoteAddr().String(), Local: t.LocalAddr().String()}, "tls-handshake-failed")
+	h.s.refuseTCP(audit.Record{Op: "connect", Source: t.RemoteAddr().String(), Local: t.LocalAddr().String()}, "tls-handshake-failed")
 }
 
 // finish writes a request record. Refusals that moved no data share the per-source refusal limit, as

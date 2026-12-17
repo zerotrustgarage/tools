@@ -92,8 +92,8 @@ func (s *Server) acceptFTP(ctx context.Context, ln *net.TCPListener) {
 	})
 }
 
-// refuseFTP writes a refusal, rate limited per source like TFTP refusals.
-func (s *Server) refuseFTP(r audit.Record, reason string) {
+// refuseTCP writes a refusal for any TCP protocol, rate limited per source like TFTP refusals.
+func (s *Server) refuseTCP(r audit.Record, reason string) {
 	src, _ := netip.ParseAddrPort(r.Source)
 	ok, n := s.guard.Audit(src.Addr().Unmap(), time.Now())
 	if !ok {

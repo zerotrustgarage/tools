@@ -68,9 +68,10 @@ type Server struct {
 	deadline  time.Time
 	ctx       context.Context
 
-	tlsConfig   *tls.Config // FTPS and HTTPS
-	fingerprint string      // certificate or host key fingerprint for encrypted modes
-	ssh         *sshState   // SCP and SFTP
+	tlsConfig   *tls.Config   // FTPS and HTTPS
+	fingerprint string        // certificate or host key fingerprint for encrypted modes
+	ssh         *sshState     // SCP and SFTP
+	https       *httpsLockout // HTTPS sign-in failures per source, shared by every listener
 }
 type listener struct {
 	conn  *net.UDPConn

@@ -149,6 +149,7 @@ func (s *Server) startTCP(ctx context.Context, addrs []netip.Addr) error {
 		if e := s.prepareTLS(addrs); e != nil {
 			return e
 		}
+		s.https = &httpsLockout{failures: map[netip.Addr]int{}}
 	case SCP, SFTP:
 		if e := s.prepareSSH(); e != nil {
 			return e
@@ -204,7 +205,7 @@ func (s *Server) admit(c net.Conn, busy func(net.Conn)) (peer netip.AddrPort, re
 	local := c.LocalAddr().String()
 	if !policy.Allowed(peer.Addr(), s.config.Allow) {
 		c.Close()
-		s.refuseFTP(audit.Record{Op: "connect", Source: peer.String(), Local: local}, "outside-allowlist")
+		s.refuseTCP(audit.Record{Op: "connect", Source: peer.String(), Local: local}, "outside-allowlist")
 		return peer, nil, false
 	}
 	if reason := s.guard.Acquire(peer.Addr().Unmap(), time.Now()); reason != "" {
@@ -213,7 +214,7 @@ func (s *Server) admit(c net.Conn, busy func(net.Conn)) (peer netip.AddrPort, re
 			busy(c)
 		}
 		c.Close()
-		s.refuseFTP(audit.Record{Op: "connect", Source: peer.String(), Local: local}, reason)
+		s.refuseTCP(audit.Record{Op: "connect", Source: peer.String(), Local: local}, reason)
 		return peer, nil, false
 	}
 	return peer, func() { s.guard.Release(peer.Addr().Unmap()) }, true

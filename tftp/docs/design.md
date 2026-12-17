@@ -431,6 +431,16 @@ confirmed on the device.
 | SFTP (T11) | TCP 22 | The same SSH server with only the `sftp` subsystem. A written subset of SFTP version 3: read files and folders, upload new files to the drop box with sequential writes; change operations (rename, remove, mkdir, setstat, links) refused. Packet, read and handle limits bound memory |
 | FTPS (T12) | TCP 21 | Explicit FTPS (RFC 4217) on the FTP engine. AUTH TLS is required before USER, and PBSZ 0 with PROT P before any transfer or listing; PROT C and CCC are refused; commands pipelined behind AUTH TLS close the connection. Data connections run TLS after the 150 reply. Implicit FTPS is not offered |
 
+HTTPS details. Sign-in is checked on every request; a successful one is audited once per connection with the
+TLS version, cipher suite and group. A request with no credentials gets the Basic challenge without counting toward
+the lockout (browsers send credentials only after it); ten failed attempts from a source lock it out for the
+session. The URL form puts the one-time password in the device's command line and possibly its history, as FTP on
+the FortiOS CLI does; it stops working when the session ends, and the token is removed before any path is audited.
+A connection that never completes its TLS handshake is audited as `tls-handshake-failed`. A successful HEAD records
+nothing beyond the sign-in; a refused one is recorded. Requests that net/http rejects before the handler (malformed
+request lines, oversized headers) get no record of their own. Every response carries `X-ZTG-Notice` with the
+not-validated notice.
+
 Dependency: SCP and SFTP use `golang.org/x/crypto/ssh` v0.58.0, the first cryptographic dependency outside the
 standard library, justified in its commit (14 days public, same `x/sys` pin, no relevant advisory). SFTP is written
 here rather than taken from a library, as FTP was, so that only the permitted operations exist.
