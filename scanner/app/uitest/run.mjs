@@ -769,6 +769,27 @@ async function openWithTests(scheme) {
   await page.close();
 }
 
+// On Linux the window names Linux paths, clients and power settings, and none of the Windows ones.
+async function linuxTests(scheme) {
+  const page = await browser.newPage({ viewport: { width: 1320, height: 820 }, colorScheme: scheme });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript({ path: join(here, "mock.js") });
+  await page.goto(url + "?platform=linux");
+  await page.waitForFunction(() => document.getElementById("targets")?.value === "192.168.50.0/24");
+  assert.equal(await page.getAttribute("#ow-program", "placeholder"), "/usr/bin/remmina");
+  assert.equal(await page.textContent('label[for="ow-program"]'), "Program (full path to an installed program)");
+  const help = await page.textContent("#schedule-help");
+  assert.match(help, /power saver mode/);
+  assert.doesNotMatch(help, /Windows/);
+  const toastLabel = await page.textContent('label:has(#schedule-toast)');
+  assert.match(toastLabel, /desktop notification/);
+  assert.doesNotMatch(toastLabel, /registry/);
+  assert.equal(await page.locator("#schedule-toast").count(), 1, "the checkbox survives the text change");
+  assert.deepEqual(errors, [], "linux page errors");
+  await page.close();
+}
+
 try {
   for (const scheme of ["dark", "light"]) {
     const page = await browser.newPage({ viewport: { width: 1320, height: 820 }, colorScheme: scheme });
@@ -1146,6 +1167,8 @@ try {
     console.log(`ok  ${scheme} open with`);
     await scheduleTests(scheme);
     console.log(`ok  ${scheme} scheduled rescans`);
+    await linuxTests(scheme);
+    console.log(`ok  ${scheme} Linux wording`);
   }
 } catch (e) {
   failed = true;

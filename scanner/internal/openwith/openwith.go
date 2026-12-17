@@ -21,6 +21,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -42,8 +43,8 @@ const (
 )
 
 // Command is one saved "Open with" entry. A program command is an absolute
-// path to an installed .exe plus one template per argument; a URL command is
-// an https URL template opened in the default browser.
+// path to an installed program (an .exe on Windows) plus one template per
+// argument; a URL command is an https URL template opened in the default browser.
 type Command struct {
 	Name    string   `json:"name"`
 	Kind    string   `json:"kind"`
@@ -101,9 +102,80 @@ var shellsAndScriptHosts = map[string]bool{
 	"conhost.exe": true, "cmdkey.exe": true, "runas.exe": true,
 }
 
-// ValidateProgram checks an executable path: absolute, on a drive, no
-// traversal, no UNC or device paths, .exe only, and not a shell or script host.
+// HostOS selects the program path rules: Windows paths on "windows", POSIX
+// paths everywhere else. It is runtime.GOOS; tests set it to check one
+// platform's rules on another.
+var HostOS = runtime.GOOS
+
+// posixShellsAndWrappers are refused as the program on Linux, for the same
+// reason as shellsAndScriptHosts: shells and interpreters parse an argument
+// as code, and these wrappers run another command named in their arguments
+// (env, sudo and friends) or change who runs it. Terminal emulators are
+// allowed, since SSH and serial tools need one, but only with an exact
+// argument vector, as everywhere here.
+var posixShellsAndWrappers = map[string]bool{
+	"sh": true, "bash": true, "dash": true, "zsh": true, "fish": true, "ksh": true, "mksh": true,
+	"csh": true, "tcsh": true, "busybox": true, "env": true, "sudo": true, "su": true, "doas": true,
+	"pkexec": true, "runuser": true, "setsid": true, "nohup": true, "xargs": true, "nice": true,
+	"timeout": true, "watch": true, "script": true, "expect": true, "awk": true, "gawk": true,
+	"mawk": true, "sed": true, "find": true, "xdg-open": true, "gio": true, "flatpak-spawn": true,
+	"systemd-run": true, "dbus-launch": true, "wsl": true,
+}
+
+// interpreter matches script interpreters with or without a version suffix
+// (python3, python3.12, perl5.38, node, ...).
+var interpreter = regexp.MustCompile(`^(python|perl|ruby|node|nodejs|php|lua|luajit|tclsh|wish|guile|R|Rscript|pwsh|osascript|java|deno|bun)[0-9.]*$`)
+
+// ValidateProgram checks an executable path with the host platform's rules.
 func ValidateProgram(p string) error {
+	if HostOS == "windows" {
+		return validateWindowsProgram(p)
+	}
+	return validatePOSIXProgram(p)
+}
+
+// validatePOSIXProgram checks a Linux executable path: absolute, ASCII, no
+// traversal or empty parts, no shell metacharacters or variables, not a
+// script by name, and not a shell, interpreter or command wrapper.
+func validatePOSIXProgram(p string) error {
+	if p == "" {
+		return errors.New("enter the full path of an installed program")
+	}
+	if len(p) > MaxProgramLen {
+		return fmt.Errorf("the program path is longer than %d characters", MaxProgramLen)
+	}
+	for _, r := range p {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`"'<>|?*%$;&!~\`+"`", r) {
+			return errors.New("the program path contains a character that is not allowed (no quotes, wildcards, variables or shell characters)")
+		}
+		if r > 0x7e {
+			return errors.New("the program path must use ASCII characters")
+		}
+	}
+	if !strings.HasPrefix(p, "/") || len(p) < 2 {
+		return errors.New("the program path must be absolute, for example /usr/bin/remmina")
+	}
+	segments := strings.Split(p[1:], "/")
+	for _, s := range segments {
+		if s == "" || s == "." || s == ".." {
+			return errors.New("the program path must not contain empty, . or .. parts")
+		}
+	}
+	base := segments[len(segments)-1]
+	for _, ext := range []string{".sh", ".bash", ".py", ".pl", ".rb", ".js", ".php", ".desktop", ".exe", ".bat", ".cmd", ".ps1"} {
+		if strings.HasSuffix(strings.ToLower(base), ext) {
+			return fmt.Errorf("%s is a script or a file for another system; choose the installed program itself", base)
+		}
+	}
+	if posixShellsAndWrappers[base] || interpreter.MatchString(base) {
+		return fmt.Errorf("%s is a shell, interpreter or command wrapper and cannot be used; choose the program itself", base)
+	}
+	return nil
+}
+
+// validateWindowsProgram checks an executable path: absolute, on a drive, no
+// traversal, no UNC or device paths, .exe only, and not a shell or script host.
+func validateWindowsProgram(p string) error {
 	if p == "" {
 		return errors.New("enter the full path of an installed program")
 	}

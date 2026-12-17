@@ -13,7 +13,8 @@ import (
 
 // DeviceAction only accepts numeric addresses from current results. Device names
 // and banners never become program arguments. The Windows adapter uses fixed
-// executables in the system directory, with no shell or arbitrary commands.
+// executables in the system directory and the Linux adapter fixed system paths
+// (linuxActionCommand), with no shell or arbitrary commands.
 func (a *App) DeviceAction(action, ip string, allowPublic bool) (string, error) {
 	if a.platform == nil {
 		return "", errors.New("not available")
@@ -75,6 +76,62 @@ func actionCommand(action, ip string) (string, []string, error) {
 	default:
 		return "", nil, errors.New("unknown device action")
 	}
+}
+
+// linuxActionCommand picks the program for a device action on Linux. Programs
+// come only from fixed system paths, never a PATH search or a shell, and the
+// address is the only value from the scan, as one argument. exists reports
+// whether an executable is installed at a path. interactive is true for SSH
+// and RDP, which open their own window and are not waited for; ping and
+// traceroute run hidden and their output is returned.
+func linuxActionCommand(action, ip string, exists func(string) bool) (program string, args []string, interactive bool, err error) {
+	if _, _, err := actionCommand(action, ip); err != nil {
+		return "", nil, false, err
+	}
+	first := func(paths ...string) string {
+		for _, p := range paths {
+			if exists(p) {
+				return p
+			}
+		}
+		return ""
+	}
+	switch action {
+	case "ping":
+		if p := first("/usr/bin/ping", "/bin/ping"); p != "" {
+			return p, []string{"-n", "-c", "4", "-W", "1", ip}, false, nil
+		}
+		return "", nil, false, errors.New("ping is not installed (Debian and Ubuntu package iputils-ping)")
+	case "traceroute":
+		if p := first("/usr/bin/tracepath", "/bin/tracepath"); p != "" {
+			return p, []string{"-n", "-m", "16", ip}, false, nil
+		}
+		if p := first("/usr/bin/traceroute", "/usr/sbin/traceroute"); p != "" {
+			return p, []string{"-n", "-m", "16", "-w", "1", "-q", "1", ip}, false, nil
+		}
+		return "", nil, false, errors.New("tracepath is not installed (Debian and Ubuntu package iputils-tracepath)")
+	case "ssh":
+		ssh := first("/usr/bin/ssh")
+		if ssh == "" {
+			return "", nil, false, errors.New("the OpenSSH client is not installed (package openssh-client)")
+		}
+		// x-terminal-emulator is the Debian alternative for the desktop's terminal; by
+		// Debian policy -e takes the rest of the vector as the command and its arguments.
+		terminal := first("/usr/bin/x-terminal-emulator")
+		if terminal == "" {
+			return "", nil, false, errors.New("no terminal is registered as x-terminal-emulator to run SSH in")
+		}
+		return terminal, []string{"-e", ssh, "-p", "22", ip}, true, nil
+	case "rdp":
+		if p := first("/usr/bin/xfreerdp3", "/usr/bin/xfreerdp"); p != "" {
+			return p, []string{"/v:" + ip}, true, nil
+		}
+		if p := first("/usr/bin/remmina"); p != "" {
+			return p, []string{"-c", "rdp://" + ip}, true, nil
+		}
+		return "", nil, false, errors.New("no RDP client is installed (packages freerdp3-x11 or remmina)")
+	}
+	return "", nil, false, errors.New("unknown device action")
 }
 
 func (a *App) WakeOnLAN(ip string) error {

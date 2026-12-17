@@ -1,0 +1,14 @@
+ZTG Readout for Linux
+=====================
+
+Start "ZTG Readout" from the application menu, open a Markdown file with it
+from your file manager, or run: ztg-readout <file or folder>
+
+Readout needs WebKitGTK 4.1 and GTK 3, which apt installs as dependencies.
+Documents are processed on this computer. Rendered content is sanitized,
+and remote images are never fetched, so opening a file does not contact a
+tracking server. Check for updates contacts GitHub only when you choose it.
+
+The package is not code-signed. Verify it against SHA256SUMS.txt and the
+release's GitHub provenance attestation:
+  gh attestation verify ztg-readout_*.deb --repo zerotrustgarage/tools

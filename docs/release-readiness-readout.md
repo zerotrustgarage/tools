@@ -116,8 +116,8 @@ Afterwards verify as in `docs/signing.md` ("Verifying a download"), for the MSI 
 
 ## 4. Scanner release checklist (`scanner-v<version>`)
 
-Workflow: `.github/workflows/release-scanner.yml`. Current `scanner/VERSION` on main is 0.7.0, so
-the tag would be `scanner-v0.7.0` and no Scanner release has been published yet. Re-read the
+Workflow: `.github/workflows/release-scanner.yml`. `scanner-v0.7.0` is published; `scanner/VERSION`
+is 0.8.0, the first release with Linux `.deb` packages. Re-read the
 version on the commit being released; every name below follows it.
 
 Expected assets (`<v>` = `scanner/VERSION`):
@@ -127,7 +127,8 @@ Expected assets (`<v>` = `scanner/VERSION`):
    `README.txt`, `THIRD-PARTY-NOTICES.txt`, `scanner.cdx.json`)
 3. `scanner.cdx.json`
 4. `THIRD-PARTY-NOTICES.txt`
-5. `SHA256SUMS.txt`
+5. `ztg-scanner_<v>_amd64.deb` and `ztg-scanner_<v>_arm64.deb` (not code-signed; checksummed and attested)
+6. `SHA256SUMS.txt` (covers every file above, the `.deb` packages included)
 
 Before dispatch:
 

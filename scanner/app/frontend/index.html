@@ -184,8 +184,8 @@
           <option value="720">12 hours</option><option value="1440">24 hours</option>
         </select>
       </label>
-      <label class="check"><input type="checkbox" id="schedule-toast"> Also show a Windows notification for new devices (off by default: the first one registers ZTG Scanner for notifications in your Windows user registry)</label>
-      <p id="schedule-help" class="muted small">Runs only while ZTG Scanner is open on this computer. It installs no Windows service, scheduled task or startup entry, and nothing runs when the app is closed. Only private and link-local addresses: a public range is never rescanned automatically, and host names are not accepted. It uses the scan mode and probes chosen in Settings when you apply it, and never SNMP. The first rescan records a baseline; later ones report new devices. A cycle is skipped while you scan manually or Windows battery saver is on. Results stay in a folder on this computer.</p>
+      <label class="check"><input type="checkbox" id="schedule-toast"> <span data-linux-text="Also show a desktop notification for new devices (off by default)">Also show a Windows notification for new devices (off by default: the first one registers ZTG Scanner for notifications in your Windows user registry)</span></label>
+      <p id="schedule-help" class="muted small" data-linux-text="Runs only while ZTG Scanner is open on this computer. It installs no system service, timer or autostart entry, and nothing runs when the app is closed. Only private and link-local addresses: a public range is never rescanned automatically, and host names are not accepted. It uses the scan mode and probes chosen in Settings when you apply it, and never SNMP. The first rescan records a baseline; later ones report new devices. A cycle is skipped while you scan manually or the desktop's power saver mode is on. Results stay in a folder on this computer.">Runs only while ZTG Scanner is open on this computer. It installs no Windows service, scheduled task or startup entry, and nothing runs when the app is closed. Only private and link-local addresses: a public range is never rescanned automatically, and host names are not accepted. It uses the scan mode and probes chosen in Settings when you apply it, and never SNMP. The first rescan records a baseline; later ones report new devices. A cycle is skipped while you scan manually or Windows battery saver is on. Results stay in a folder on this computer.</p>
       <p id="schedule-folder" class="muted small" hidden></p>
       <p id="schedule-status" class="muted small" role="status" aria-live="polite"></p>
       <div class="target-set-actions">
@@ -207,8 +207,8 @@
     <label for="ow-kind">Type</label>
     <select id="ow-kind"><option value="program">Installed program</option><option value="url">Web address (https)</option></select>
     <div id="ow-program-fields">
-      <label for="ow-program">Program (full path to an .exe)</label>
-      <input id="ow-program" type="text" maxlength="260" autocomplete="off" spellcheck="false" placeholder="C:\Program Files\PuTTY\putty.exe">
+      <label for="ow-program" data-linux-text="Program (full path to an installed program)">Program (full path to an .exe)</label>
+      <input id="ow-program" type="text" maxlength="260" autocomplete="off" spellcheck="false" placeholder="C:\Program Files\PuTTY\putty.exe" data-linux-placeholder="/usr/bin/remmina">
       <label for="ow-args">Arguments, one per line</label>
       <textarea id="ow-args" rows="4" spellcheck="false" placeholder="-ssh&#10;admin@{hostname}"></textarea>
     </div>

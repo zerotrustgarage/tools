@@ -1,0 +1,7 @@
+ZTG Readout reads and edits Markdown files, documentation folders,
+repositories and Obsidian vaults with a rich preview: tables, alerts, task
+lists, code, math and Mermaid diagrams. An unchanged save reproduces the file
+byte for byte, and edits leave untouched source as it was.
+
+Documents are treated as untrusted: rendered content is sanitized and remote
+images are never fetched.

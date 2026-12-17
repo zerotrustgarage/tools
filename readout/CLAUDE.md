@@ -37,8 +37,11 @@ These properties are requirements, each held by tests:
    remembered size and position (`src-tauri/src/window_state.rs`) is Rust's too, restored onto a
    monitor that exists now; neither gives the WebView any permission, and neither adds a plugin.
 
-The Windows executable is built only through the Tauri CLI (`scripts/ci/build-windows.sh`);
-plain `cargo build` makes a development build that loads its UI from localhost.
+The Windows executable is built only through the Tauri CLI (`scripts/ci/build-windows.sh`), and
+the Linux one through `installer/build-linux.sh`, natively per architecture; plain `cargo build`
+makes a development build that loads its UI from localhost. The Linux `.deb`
+(`installer/build-deb.sh`, packaged with `scripts/linux/deb.sh`) is tested by
+`installer/test-linux.sh`, in CI and in the release, on amd64 and arm64.
 
 ## Checks
 
@@ -49,4 +52,6 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets --locked -- -D w
 scripts/ci/build-windows.sh readout                           # from the repository root
 scripts/ci/test-installer-wine.sh <Setup.exe>                 # installer under Wine
 installer/build-msi.sh <exe> <notices> <version> <out.msi>    # MSI; never change its UpgradeCode
+installer/build-linux.sh                                      # Linux binary for this machine's architecture
+installer/build-deb.sh <binary> <notices> <version> <out.deb> # Linux package (see README, Linux build and test)
 ```

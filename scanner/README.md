@@ -115,7 +115,7 @@ or root / `CAP_NET_RAW`; without it, liveness falls back to ARP and TCP and the 
 
 ## Desktop app
 
-`app/` is the Windows desktop app: the same engine with a live results grid, filters, a detail pane for every device,
+`app/` is the desktop app for Windows and Linux (see [Linux packages](#linux-packages)): the same engine with a live results grid, filters, a detail pane for every device,
 SNMPv3 settings, a Gentle scan mode (the settings and tradeoff are shown in the settings panel) and CSV or JSON
 export. Build it from any platform:
 
@@ -132,6 +132,7 @@ The unified app/title bar contains the build number, Theme selector, Settings, u
 window controls. Drag its empty space to move the window or double-click to maximize. Choose **Theme: Dark**
 or **Light** explicitly; **System** follows Windows. The choice is remembered, and native window styling follows
 it too. Version 0.7.0 upgrades earlier test installers so Windows replaces the versioned executables.
+Version 0.8.0 adds the Linux desktop app and packages.
 
 ## Site inventories and device actions
 
@@ -163,7 +164,9 @@ an inventory or starting a new site clears the SNMP passphrase fields and disabl
 close button and Alt+F4 offer Cancel when the current scan has unsaved changes.
 
 The device pane offers browser access, IP/MAC copy, SSH, RDP, ping, traceroute and Wake-on-LAN. SSH and RDP launch
-the installed Windows clients only when their standard port was observed open. Ping and traceroute show bounded
+the installed clients only when their standard port was observed open: on Windows `ssh.exe` and `mstsc.exe`, on
+Linux `ssh` in the desktop's terminal (`x-terminal-emulator`) and `xfreerdp3`, `xfreerdp` or `remmina`. Linux uses
+`ping` and `tracepath` (or `traceroute`). Ping and traceroute show bounded
 diagnostic output in the app. Programs use fixed system paths and numeric result addresses, never names or banners
 as commands. A public address loaded from a file requires authorization before these connection actions.
 Wake-on-LAN asks before sending one UDP magic packet and is limited to directly connected internal IPv4 networks;
@@ -175,7 +178,8 @@ are collected by Scanner for these actions. Scheduled rescans are described belo
 Open **Target sets**, select a saved set, and use **Scheduled rescan** to rescan it every 15 minutes to 24 hours
 (each cycle gets a little random jitter). It is off for every set until you turn it on.
 
-- It runs only while ZTG Scanner is open. It installs no Windows service, scheduled task or startup entry, and
+- It runs only while ZTG Scanner is open. It installs no Windows service, scheduled task or startup entry (on Linux,
+  no systemd service, timer or autostart entry), and
   nothing runs when the app is closed or before the window has loaded. The first rescan comes one interval after
   you turn the schedule on or start the app, never at launch.
 - Only private and link-local addresses (the scope guard's internal ranges). A schedule that includes a public
@@ -183,31 +187,35 @@ Open **Target sets**, select a saved set, and use **Scheduled rescan** to rescan
   one. Host names are refused too, since a name can point somewhere else later.
 - It uses the scan mode and probes selected in Settings when you apply the schedule, so a Gentle set stays gentle
   and keeps its pacing. SNMP is never used: passphrases are not stored, so a schedule cannot carry them.
-- Rescans never overlap. A cycle that falls due while you scan manually, or while Windows battery saver is on, is
+- Rescans never overlap. A cycle that falls due while you scan manually, or while Windows battery saver is on (on
+  Linux, the desktop's power saver mode from power-profiles-daemon, or a firmware `low-power` profile), is
   skipped. Starting a manual scan stops a scheduled rescan in progress. Metered connections are not detected.
 - The first rescan records a baseline. Each later one is compared with the previous rescan of the same set using the
   same identity rules as **Compare with…** (unique stable MAC, then address); a device that is new is announced
   once. Changing a set's targets or the scan mode starts a new baseline.
 - A banner in the window lists the new devices (counts and addresses) with a **Show changes** button, the taskbar
-  button flashes and the window title shows the count. Optionally Windows also shows a notification; its text is
-  counts and addresses only, never a name a device reported.
+  button flashes (Windows) and the window title shows the count. Optionally the desktop also shows a notification
+  (Windows notifications, or the freedesktop notification service on Linux); its text is counts and addresses only,
+  never a name a device reported.
 - Results stay local, in the same JSON format as a saved scan: the latest result of each schedule is kept in
-  `ZTG Scanner\scheduled` under your local application data folder and replaced by each completed rescan.
+  `ZTG Scanner\scheduled` under your local application data folder (`~/.cache/ZTG Scanner/scheduled` on Linux) and
+  replaced by each completed rescan.
   A stopped rescan keeps nothing. Turning a schedule off deletes its file. Scheduled rescans never change the
   inventory on screen. Nothing is sent anywhere.
 
 ## Open with commands
 
 Choose **Settings**, then **Open with commands** to define up to 20 commands of your own, for example PuTTY, mstsc
-or an RMM console link. A program command is the full path to an installed `.exe` plus one argument per line; a web
-command is an `https://` address. Use `{ip}` for the device address and `{hostname}` for its reported name, for
+or an RMM console link. A program command is the full path to an installed program (an `.exe` on Windows, for
+example `/usr/bin/remmina` on Linux) plus one argument per line; a web command is an `https://` address. Use `{ip}` for the device address and `{hostname}` for its reported name, for
 example `-ssh` and `admin@{hostname}` as two arguments. **Preview** shows exactly what would run for a test address
 and name without starting anything. Choose a command from **Open with** in the device pane, or right-click a result.
 
 Commands are stored only in the current Windows user's desktop preferences and are never written to scan files or
 exports. Each argument stays one argument and no shell is involved. If a device has no valid DNS hostname, commands
 that use `{hostname}` are unavailable for it rather than adjusted. `cmd.exe`, PowerShell and other shells or script
-hosts are refused, there is no password placeholder, and obvious password options such as `-pw` are refused: let the
+hosts are refused (on Linux: shells, interpreters such as `python3`, scripts by name, and wrappers that run another
+command or change who runs it, such as `env`, `sudo` and `xdg-open`; terminal emulators are allowed), there is no password placeholder, and obvious password options such as `-pw` are refused: let the
 program or site ask for the credential. A web address needs a fixed `https://` host, and values placed in its path or
 query are URL-escaped. A public address needs the same authorization as the other connection actions.
 
@@ -251,6 +259,30 @@ To report on an existing saved scan without contacting any devices, use
 `ztg-scanner report -o report.html inventory.json`. The offline command accepts `--site` to override the report's
 client/site label. A report summarizes observed evidence; a clean findings list is not a compliance assessment.
 XLSX export and RMM/PSA-specific CSV layouts remain planned.
+
+## Linux packages
+
+Releases include a `.deb` for amd64 and arm64 (Ubuntu 24.04 or later, Debian 13 or later) with the desktop app
+(`ztg-scanner-desktop`, on GTK 3 and WebKitGTK 4.1), the CLI (`ztg-scanner`), an application menu entry, license
+notices and the SBOM. Install it with `sudo apt install ./ztg-scanner_<version>_amd64.deb`. Neither program gets
+root, setuid or a file capability: ICMP uses unprivileged ping sockets, which Ubuntu and Debian allow for every
+user, and the scan falls back to ARP and TCP where an administrator has closed them. The packages are not
+code-signed; `SHA256SUMS.txt` and the release's provenance attestation cover them.
+
+Packages are built natively per architecture, since the desktop app links GTK through cgo:
+
+```bash
+version=$(cat scanner/VERSION)       # from the repository root
+scanner/app/build-linux.sh "$version" out/scanner-linux       # needs libgtk-3-dev, libwebkit2gtk-4.1-dev
+node scanner/ci/metadata.mjs out/scanner-linux "$version" linux/amd64   # or linux/arm64
+scanner/installer/build-deb.sh out/scanner-linux "$version" "out/ztg-scanner_${version}_amd64.deb"
+sudo scanner/ci/test-linux.sh "out/ztg-scanner_${version}_amd64.deb" "$version" [screenshots]
+```
+
+The test runs lintian, installs the package, checks that neither program has capabilities, scans a local web
+server as an ordinary user and checks it is identified, opens the window on Xvfb and purges. CI runs it on
+`ubuntu-24.04` and `ubuntu-24.04-arm`, and the release workflow builds each package twice and compares them
+before publishing it with the Windows downloads.
 
 ## Windows packages and releases
 

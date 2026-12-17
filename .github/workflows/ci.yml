@@ -133,6 +133,71 @@ jobs:
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
         working-directory: readout/src-tauri
 
+  linux:
+    name: Readout Linux desktop and .deb (${{ matrix.arch }})
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            rust: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            rust: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      RUST_TARGET: ${{ matrix.rust }}
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev dpkg-dev lintian xvfb x11-utils desktop-file-utils imagemagick
+      - name: Cache key inputs
+        id: inputs
+        run: |
+          set -eu
+          rust=$(sed -n 's/^channel = "\(.*\)"$/\1/p' readout/src-tauri/rust-toolchain.toml)
+          month=$(date -u +%Y-%m)
+          for v in "$rust" "$month"; do test -n "$v"; done
+          { echo "rust=$rust"; echo "month=$month"; } >> "$GITHUB_OUTPUT"
+      - name: Cache cargo registry, git dependencies and target (linux)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            readout/src-tauri/target/
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-linux-release-${{ steps.inputs.outputs.rust }}-${{ steps.inputs.outputs.month }}-${{ hashFiles('readout/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-linux-release-${{ steps.inputs.outputs.rust }}-${{ steps.inputs.outputs.month }}-
+      - run: npm ci
+      - name: Build, inventory and package
+        run: |
+          set -euo pipefail
+          version=$(node scripts/release/readout-release.mjs check --print-version)
+          exe=$(readout/installer/build-linux.sh)
+          mkdir -p out/readout-deb
+          node scripts/notices.mjs readout out/THIRD-PARTY-NOTICES.txt "$RUST_TARGET"
+          readout/installer/build-deb.sh "$exe" out/THIRD-PARTY-NOTICES.txt "$version" "out/readout-deb/ztg-readout_${version}_$ARCH.deb"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install, open a window with and without a file, purge
+        run: sudo readout/installer/test-linux.sh "out/readout-deb/ztg-readout_${VERSION}_$ARCH.deb" "$VERSION" readout/test/corpus/ai-report.md out/readout-shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: readout-linux-${{ matrix.arch }}
+          path: |
+            out/readout-deb/
+            out/readout-shots/
+          if-no-files-found: ignore
+          retention-days: 7
+
   windows:
     name: Readout Windows build (cross-compiled, unsigned)
     runs-on: ubuntu-24.04

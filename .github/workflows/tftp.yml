@@ -2,10 +2,10 @@ name: TFTP
 
 on:
   pull_request:
-    paths: ['tftp/**', '.github/workflows/tftp.yml', 'scripts/ci/install-go.sh', '.github/workflows/release-tftp.yml', 'scripts/updates/**', 'assets/icons/**', 'scripts/ci/check-icons.mjs']
+    paths: ['tftp/**', '.github/workflows/tftp.yml', 'scripts/ci/install-go.sh', '.github/workflows/release-tftp.yml', 'scripts/updates/**', 'assets/icons/**', 'scripts/ci/check-icons.mjs', 'scripts/linux/**']
   push:
     branches: [main]
-    paths: ['tftp/**', '.github/workflows/tftp.yml', 'scripts/ci/install-go.sh', '.github/workflows/release-tftp.yml', 'scripts/updates/**', 'assets/icons/**', 'scripts/ci/check-icons.mjs']
+    paths: ['tftp/**', '.github/workflows/tftp.yml', 'scripts/ci/install-go.sh', '.github/workflows/release-tftp.yml', 'scripts/updates/**', 'assets/icons/**', 'scripts/ci/check-icons.mjs', 'scripts/linux/**']
 
 permissions:
   contents: read

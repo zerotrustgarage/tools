@@ -37,8 +37,9 @@ for f in /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop /usr/share/applications/sh.
   [ -f "$f" ] || fail "missing $f"
 done
 # Minimized Ubuntu images drop /usr/share/doc at install (except copyright), so check the package.
+contents="$(dpkg-deb -c "$deb")"
 for f in THIRD-PARTY-NOTICES.txt tftp.cdx.json README.Debian changelog.gz; do
-  dpkg-deb -c "$deb" | grep -q " \./usr/share/doc/ztg-tftp/$f$" || fail "package lacks $f"
+  grep -q " \./usr/share/doc/ztg-tftp/$f$" <<<"$contents" || fail "package lacks $f"
 done
 desktop-file-validate /usr/share/applications/sh.ztg.tftp.desktop
 ok 'installed files and launcher'

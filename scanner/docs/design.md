@@ -142,8 +142,10 @@ The browser can print the file to PDF using the light palette; XLSX and RMM/PSA 
 `app/` is its own Go module so the CLI module carries no GUI dependency. It imports the engine through a `replace`
 directive.
 
-- Shell: Wails v2.16.0 with WebView2 on Windows. The binary builds with `CGO_ENABLED=0`, so CI cross-compiles it
-  from Linux. Non-Windows builds print a pointer to the CLI.
+- Shell: Wails v2.16.0 with WebView2 on Windows and WebKitGTK 4.1 on Linux. The Windows binary builds with
+  `CGO_ENABLED=0`, so CI cross-compiles it from Linux; the Linux binary links GTK through cgo and is built natively
+  on amd64 and arm64 runners (slice S7). Other platforms print a pointer to the CLI. The platform adapters are
+  `platform_windows.go` and `platform_linux.go`; `main_desktop.go` is shared.
 - Bound methods (`app.go`, no Wails imports, tested on any platform): `Suggestions` (the machine's IPv4 networks),
   `Defaults`, `StartScan`, `StopScan`, `Results`, `Export` (CSV or JSON through a save dialog) and `OpenWeb`.
   `OpenWeb` only opens a host and port that appear in the current results, so the UI cannot open arbitrary URLs.
@@ -182,6 +184,7 @@ directive.
 | S4    | Packaging and trust: Authenticode signing, MSI (WiX) and a portable ZIP, reproducible unsigned executable builds, SBOM, release workflow with provenance attestation | Built; signing setup complete, first production release run pending |
 | S5    | Actions from results: browser, SSH, RDP, copy, Wake-on-LAN, ping and traceroute; site inventories, notes, tags and favorites; compare scans | Built |
 | S6    | macOS build (ARP through the routing socket), IPv6 neighbor discovery on the local link                                                     | IPv6 built (SC3); macOS build planned |
+| S7    | Linux desktop app and `.deb` for amd64 and arm64 (roadmap LX3): see "Linux desktop (S7)" below | Built |
 
 Each slice is reviewed before the next starts.
 
@@ -519,6 +522,32 @@ Boundaries, each tested (`internal/schedule`, `app/schedule_test.go`, `app/uites
   notification after the app has closed.
 - Not validated here: real toasts, the taskbar flash and the battery saver flag need a Windows machine; Linux tests
   use a fake platform and the UI tests a binding mock.
+
+### Linux desktop (S7)
+
+Owner decision (December 17, 2026): every tool gets a Linux installer as a full desktop app, `.deb` only, for amd64
+and arm64, trusted through provenance attestations and `SHA256SUMS.txt`.
+
+- No privileges: the package sets no setuid bit and no file capability, and `ci/test-linux.sh` checks both. ICMP uses
+  unprivileged ping sockets (principle 4), open to every user by default on Ubuntu and Debian; where an administrator
+  has closed them the scan says so and relies on ARP and TCP. `CAP_NET_RAW` is deliberately not granted: it would let
+  the binary open raw sockets for any purpose.
+- Device actions (`linuxActionCommand` in `actions.go`, tested on every platform): programs come from fixed system
+  paths, never a PATH search or a shell, and the numeric address is the only value from the scan. Ping and
+  `tracepath` (or `traceroute`) run hidden with bounded output; SSH runs in `x-terminal-emulator -e /usr/bin/ssh`
+  (Debian policy: `-e` takes the rest of the vector as the command), and RDP uses `xfreerdp3`, `xfreerdp` or
+  `remmina`. Interactive clients start in their own session and are not waited for.
+- Open with (SC10) on Linux: `openwith.HostOS` selects POSIX rules: an absolute ASCII path without empty, `.` or `..`
+  parts or shell characters; scripts by name, shells, interpreters and wrappers that run another command or change who
+  runs it (`env`, `sudo`, `pkexec`, `xdg-open`, `systemd-run` and others) are refused. Terminal emulators are allowed
+  because SSH and serial tools need one; they still get an exact argument vector. The program must be an installed
+  executable when it starts.
+- Scheduled rescans (SC7): notifications go through Wails to the freedesktop notification service on the session bus
+  (no registry or other persistent registration); there is no portable taskbar flash, so the banner and window title
+  are the notice. Power saver is power-profiles-daemon's `power-saver` profile over the system bus (both its current
+  and legacy names), else a firmware platform profile of `low-power`; each check is bounded to one second.
+- Not validated in CI: real notifications, the power profile and launching real SSH and RDP clients need a desktop
+  session; CI checks the install, a scan as an ordinary user and the window on Xvfb.
 
 ## 10. Not in scope
 

@@ -1,0 +1,9 @@
+ZTG Scanner finds and identifies devices on private networks: addresses,
+MAC vendors, names, open services and device types, with inventories,
+scheduled rescans while the app is open, and HTML, CSV and JSON exports.
+Probes are single standard exchanges that identify and never intrude,
+and only private, CGNAT and link-local ranges are scanned unless you
+explicitly allow public ones.
+
+The package contains the desktop app (ztg-scanner-desktop) and the CLI
+(ztg-scanner). Neither needs root or extra capabilities.

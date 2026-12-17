@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -91,6 +92,10 @@ func (a *App) setPlatform(ctx context.Context, p Platform) {
 
 // Version reports the build version.
 func (a *App) Version() string { return version }
+
+// Platform reports the operating system ("windows" or "linux") so the frontend
+// can name the right paths, clients and power settings.
+func (a *App) Platform() string { return goruntime.GOOS }
 
 // Suggestion is a network the user is attached to, offered as a target.
 type Suggestion struct {
