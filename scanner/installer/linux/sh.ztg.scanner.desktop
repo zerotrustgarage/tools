@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=ZTG Scanner
+GenericName=Network scanner
+Comment=Discover and inventory devices on networks you are authorized to scan
+Exec=ztg-scanner-desktop
+Icon=ztg-scanner
+Terminal=false
+Categories=Network;Monitor;
+Keywords=network;scan;inventory;discovery;ip;mac;snmp;
+StartupWMClass=ztg-scanner-desktop

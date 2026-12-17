@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,6 +13,13 @@ import (
 )
 
 const testPutty = `C:\Program Files\PuTTY\putty.exe`
+
+// These tests use Windows program paths, so they check the Windows rules on
+// every platform; internal/openwith tests the Linux rules.
+func TestMain(m *testing.M) {
+	openwith.HostOS = "windows"
+	os.Exit(m.Run())
+}
 
 func openWithApp(t *testing.T, hosts ...scan.Host) (*App, *fakePlatform) {
 	t.Helper()

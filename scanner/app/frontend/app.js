@@ -124,7 +124,7 @@ import { showUpdateDialog } from "./updates.js";
     if ($("theme").value === "auto") applyTheme("auto");
   });
 
-  // The desktop window has no native frame (main_windows.go); these are its caption buttons.
+  // The desktop window has no native frame (main_desktop.go); these are its caption buttons.
   function initTitlebar() {
     if (!rt || !rt.WindowMinimise) return; // browser preview: the browser has its own frame
     document.body.classList.add("has-titlebar");
@@ -1338,7 +1338,9 @@ import { showUpdateDialog } from "./updates.js";
     $("target-sets-btn").setAttribute("aria-expanded", "false");
     renderOpenWithList();
     fillOpenWithForm(null);
-    openWithStatus(state.openWith.commands.length ? "" : "No commands yet. Add PuTTY, mstsc or an RMM console link below.");
+    openWithStatus(state.openWith.commands.length ? "" : state.platform === "linux"
+      ? "No commands yet. Add Remmina, a terminal or an RMM console link below."
+      : "No commands yet. Add PuTTY, mstsc or an RMM console link below.");
     $("open-with").hidden = false;
     $("ow-name").focus();
   }
@@ -1858,7 +1860,13 @@ import { showUpdateDialog } from "./updates.js";
     rt.EventsOn("schedule:status", (st) => { state.scheduleStatuses = st || []; paintScheduleState(); });
     rt.EventsOn("schedule:notice", onScheduleNotice);
 
-    const [version, defaults, suggestions] = await Promise.all([api.Version(), api.Defaults(), api.Suggestions()]);
+    const [version, defaults, suggestions, platform] = await Promise.all([api.Version(), api.Defaults(), api.Suggestions(), api.Platform ? api.Platform() : "windows"]);
+    // Linux names its own clients, paths and power settings; the text is fixed in index.html.
+    state.platform = platform;
+    if (platform === "linux") {
+      for (const node of document.querySelectorAll("[data-linux-text]")) node.textContent = node.dataset.linuxText;
+      for (const node of document.querySelectorAll("[data-linux-placeholder]")) node.placeholder = node.dataset.linuxPlaceholder;
+    }
     document.title = "ZTG Scanner " + version;
     $("build-version").textContent = "v" + version;
     $("build-version").title = "Build v" + version;

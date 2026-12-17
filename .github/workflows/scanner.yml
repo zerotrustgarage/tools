@@ -6,10 +6,10 @@ name: Scanner
 # Go comes from go.dev verified against a committed checksum, and no secret is used.
 on:
   pull_request:
-    paths: ['scanner/**', '.github/workflows/scanner.yml', 'scripts/ci/check-pe.sh', 'scripts/ci/install-go.sh', 'scripts/updates/**', '.github/workflows/release-scanner.yml', 'scripts/signing/**', 'assets/icons/**', 'scripts/icons/**', 'scripts/ci/check-icons.mjs']
+    paths: ['scanner/**', '.github/workflows/scanner.yml', 'scripts/ci/check-pe.sh', 'scripts/ci/install-go.sh', 'scripts/updates/**', '.github/workflows/release-scanner.yml', 'scripts/signing/**', 'assets/icons/**', 'scripts/icons/**', 'scripts/ci/check-icons.mjs', 'scripts/linux/**', 'scripts/ci/apt-install.sh']
   push:
     branches: [main]
-    paths: ['scanner/**', '.github/workflows/scanner.yml', 'scripts/ci/check-pe.sh', 'scripts/ci/install-go.sh', 'scripts/updates/**', '.github/workflows/release-scanner.yml', 'scripts/signing/**', 'assets/icons/**', 'scripts/icons/**', 'scripts/ci/check-icons.mjs']
+    paths: ['scanner/**', '.github/workflows/scanner.yml', 'scripts/ci/check-pe.sh', 'scripts/ci/install-go.sh', 'scripts/updates/**', '.github/workflows/release-scanner.yml', 'scripts/signing/**', 'assets/icons/**', 'scripts/icons/**', 'scripts/ci/check-icons.mjs', 'scripts/linux/**', 'scripts/ci/apt-install.sh']
 
 permissions:
   contents: read
@@ -94,6 +94,49 @@ jobs:
           path: scanner/app/dist/
           if-no-files-found: error
           retention-days: 3
+
+  linux:
+    name: Scanner Linux desktop and .deb (${{ matrix.arch }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - run: scanner/ci/install-go.sh
+      - run: scripts/ci/apt-install.sh libgtk-3-dev libwebkit2gtk-4.1-dev dpkg-dev lintian xvfb x11-utils desktop-file-utils imagemagick
+      - name: Vet with the desktop tags, build twice and compare, inventory and package
+        run: |
+          set -euo pipefail
+          (cd scanner/app && go vet -tags desktop,production,webkit2_41 ./...)
+          scanner/app/build-linux.sh 0.0.0 out/scanner-linux
+          scanner/app/build-linux.sh 0.0.0 "$RUNNER_TEMP/scanner-rebuild"
+          cmp out/scanner-linux/ztg-scanner-desktop "$RUNNER_TEMP/scanner-rebuild/ztg-scanner-desktop"
+          cmp out/scanner-linux/ztg-scanner "$RUNNER_TEMP/scanner-rebuild/ztg-scanner"
+          node scanner/ci/metadata.mjs out/scanner-linux 0.0.0 "linux/$ARCH"
+          scanner/installer/build-deb.sh out/scanner-linux 0.0.0 "out/scanner-deb/ztg-scanner_0.0.0_$ARCH.deb"
+      - name: Install, scan as an ordinary user, open the window, purge
+        run: sudo scanner/ci/test-linux.sh "out/scanner-deb/ztg-scanner_0.0.0_$ARCH.deb" 0.0.0 out/scanner-shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scanner-linux-${{ matrix.arch }}
+          path: |
+            out/scanner-deb/
+            out/scanner-shots/
+          if-no-files-found: ignore
+          retention-days: 7
 
   windows-install:
     name: Scanner on Windows (portable, install, launch, upgrade, uninstall)

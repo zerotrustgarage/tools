@@ -3,12 +3,20 @@ package openwith
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 )
 
 const putty = `C:\Program Files\PuTTY\putty.exe`
+
+// The tests below use Windows paths, so they check the Windows rules on every
+// platform; TestPOSIXProgramPath checks the Linux rules.
+func TestMain(m *testing.M) {
+	HostOS = "windows"
+	os.Exit(m.Run())
+}
 
 func TestRenderProgramPlaceholders(t *testing.T) {
 	ssh := Command{Name: "PuTTY", Kind: KindProgram, Program: putty, Args: []string{"-ssh", "admin@{hostname}", "-P", "22"}}
@@ -297,5 +305,33 @@ func TestUses(t *testing.T) {
 	ip, host = Uses(Command{Kind: KindURL, URL: "https://a.example/{hostname}"})
 	if ip || !host {
 		t.Fatal(ip, host)
+	}
+}
+
+func TestPOSIXProgramPath(t *testing.T) {
+	HostOS = "linux"
+	defer func() { HostOS = "windows" }()
+	good := []string{"/usr/bin/remmina", "/usr/bin/xfreerdp3", "/opt/Vendor Console/bin/console", "/usr/bin/x-terminal-emulator", "/usr/bin/gnome-terminal", "/home/tech/bin/winbox", "/snap/bin/putty"}
+	for _, p := range good {
+		if err := ValidateProgram(p); err != nil {
+			t.Fatalf("%q refused: %v", p, err)
+		}
+	}
+	bad := []string{
+		"", "remmina", "./remmina", "../bin/remmina", "~/bin/remmina", "/", "/usr//bin/remmina", "/usr/bin/", "/usr/bin/../bin/remmina", "/usr/./bin/remmina",
+		`C:\Tools\putty.exe`, "/usr/bin/rem$HOME", "/usr/bin/rem;ls", "/usr/bin/rem|x", "/usr/bin/rem&", "/usr/bin/re`id`", "/usr/bin/rem*", "/usr/bin/rem?",
+		"/usr/bin/r\x00", "/usr/bin/r\nx", "/usr/bin/rémmina", "/" + strings.Repeat("a", MaxProgramLen),
+		"/bin/sh", "/bin/bash", "/usr/bin/dash", "/usr/bin/zsh", "/usr/bin/fish", "/usr/bin/env", "/usr/bin/sudo", "/usr/bin/pkexec", "/usr/bin/su",
+		"/usr/bin/python3", "/usr/bin/python3.12", "/usr/bin/perl", "/usr/bin/node", "/usr/bin/xdg-open", "/usr/bin/xargs", "/usr/bin/busybox",
+		"/home/tech/connect.sh", "/home/tech/tool.py", "/usr/share/applications/remmina.desktop", "/mnt/c/Windows/System32/mstsc.exe",
+	}
+	for _, p := range bad {
+		if err := ValidateProgram(p); err == nil {
+			t.Fatalf("program %q accepted", p)
+		}
+	}
+	r, err := Render(Command{Name: "RDP", Kind: KindProgram, Program: "/usr/bin/xfreerdp3", Args: []string{"/v:{ip}"}}, "10.0.0.5", "")
+	if err != nil || !reflect.DeepEqual(r.Argv, []string{"/usr/bin/xfreerdp3", "/v:10.0.0.5"}) {
+		t.Fatal(r, err)
 	}
 }

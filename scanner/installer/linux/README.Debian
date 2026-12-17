@@ -1,0 +1,29 @@
+ZTG Scanner for Linux
+=====================
+
+Start "ZTG Scanner" from the application menu, or run ztg-scanner-desktop.
+The command-line scanner is ztg-scanner (ztg-scanner help).
+
+Scan only networks you are authorized to scan. Only private, CGNAT and
+link-local ranges are accepted unless you explicitly allow public ones.
+
+No root and no capabilities: ICMP echo uses unprivileged ping sockets,
+which Ubuntu and Debian allow for every user (net.ipv4.ping_group_range).
+If an administrator has narrowed that range, hosts are still found by ARP
+and TCP. MAC addresses come from the kernel's neighbour table.
+
+Device actions use programs from fixed system paths, never a shell:
+  ping        /usr/bin/ping (iputils-ping)
+  traceroute  /usr/bin/tracepath (iputils-tracepath) or traceroute
+  SSH         /usr/bin/ssh in x-terminal-emulator (openssh-client)
+  RDP         xfreerdp3, xfreerdp (freerdp3-x11) or remmina
+Open with commands take the full path of an installed program; shells,
+interpreters and command wrappers such as env or sudo are refused.
+
+Scheduled rescans run only while the app is open; nothing is installed as a
+service, timer or autostart entry. A cycle is skipped while the desktop's
+power saver mode is on.
+
+The package is not code-signed. Verify it against SHA256SUMS.txt and the
+release's GitHub provenance attestation:
+  gh attestation verify ztg-scanner_*.deb --repo zerotrustgarage/tools

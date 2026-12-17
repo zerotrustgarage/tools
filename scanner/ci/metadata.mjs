@@ -1,21 +1,30 @@
 #!/usr/bin/env node
-// Inventory the modules actually linked into both Windows binaries, not the full
-// development graph. Runs only in the build job, without a signing identity.
-//   node scanner/ci/metadata.mjs <payload-dir> <version>
+// Inventory the modules actually linked into the desktop app and CLI, not the full
+// development graph. Runs only in build jobs, without a signing identity.
+//   node scanner/ci/metadata.mjs <payload-dir> <version> [windows/amd64|linux/amd64|linux/arm64]
 import { execFileSync } from 'node:child_process';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const engine = 'github.com/zerotrustgarage/tools/scanner';
-export function inventory(infos, version) {
+// The release payloads and their file names. Linux packages link GTK and WebKitGTK from the
+// distribution at run time; those libraries are dependencies of the .deb, not redistributed.
+export const PLATFORMS = {
+  'windows/amd64': ['ZTGScanner.exe', 'ztg-scanner.exe'],
+  'linux/amd64': ['ztg-scanner-desktop', 'ztg-scanner'],
+  'linux/arm64': ['ztg-scanner-desktop', 'ztg-scanner'],
+};
+export function inventory(infos, version, platform = 'windows/amd64') {
+  if (!PLATFORMS[platform]) throw new Error(`unknown platform: ${platform}`);
+  const [goos, goarch] = platform.split('/');
   const modules = new Map();
   const components = [];
   const dependencies = [];
   for (const [filename, info] of infos) {
     if (!info.GoVersion || !info.Path?.startsWith(engine + '/')) throw new Error(`unexpected binary: ${filename}`);
     const settings = Object.fromEntries((info.Settings ?? []).map(({ Key, Value }) => [Key, Value]));
-    if (settings.GOOS !== 'windows' || settings.GOARCH !== 'amd64') throw new Error('release inventory requires Windows amd64 binaries');
+    if (settings.GOOS !== goos || settings.GOARCH !== goarch) throw new Error(`release inventory requires ${platform} binaries`);
     const ref = `binary:${filename}`;
     components.push({ type: 'application', 'bom-ref': ref, name: filename, version });
     const refs = [];
@@ -62,12 +71,16 @@ export function inventory(infos, version) {
   };
 }
 
-export async function generate(payload, version) {
+export async function generate(payload, version, platform = 'windows/amd64') {
   const go = (...args) => execFileSync('go', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  const names = ['ZTGScanner.exe', 'ztg-scanner.exe'];
+  const names = PLATFORMS[platform];
+  if (!names) throw new Error(`unknown platform: ${platform}`);
   const infos = names.map(file => [file, JSON.parse(go('version', '-m', '-json', join(payload, file)))]);
-  const { bom, modules } = inventory(infos, version);
-  const sections = ['ZTG Scanner: third-party notices\n\nLicense texts for modules linked into the desktop app and CLI.\n'];
+  const { bom, modules } = inventory(infos, version, platform);
+  const linked = platform.startsWith('linux/')
+    ? ' The Linux desktop app also loads GTK 3 and WebKitGTK 4.1 from the operating system at run time; they are package dependencies, not part of this download, and their licenses ship with the distribution.'
+    : '';
+  const sections = [`ZTG Scanner: third-party notices\n\nLicense texts for modules linked into the desktop app and CLI.${linked}\n`];
   sections.push(`Go runtime and standard library\n\n${await readFile(join(go('env', 'GOROOT').trim(), 'LICENSE'), 'utf8')}`);
   for (const dep of modules) {
     const data = JSON.parse(go('mod', 'download', '-json', `${dep.Path}@${dep.Version}`));
@@ -82,7 +95,9 @@ export async function generate(payload, version) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [payload, version] = process.argv.slice(2);
-  if (!payload || !/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('usage: metadata.mjs <payload-dir> <X.Y.Z>');
-  await generate(resolve(payload), version);
+  const [payload, version, platform = 'windows/amd64'] = process.argv.slice(2);
+  if (!payload || !/^\d+\.\d+\.\d+$/.test(version ?? '') || !PLATFORMS[platform]) {
+    throw new Error('usage: metadata.mjs <payload-dir> <X.Y.Z> [windows/amd64|linux/amd64|linux/arm64]');
+  }
+  await generate(resolve(payload), version, platform);
 }
