@@ -181,6 +181,38 @@ the engine; final audit outcomes determine transfer success. The view holds the 
 audit export contains the complete session. Refresh loads the latest 1,000 collected receipts.
 Promotion verifies the payload against its receipt and logs source and destination hashes.
 
+## Linux
+
+The desktop app and CLI also ship as Debian packages for amd64 and arm64: `ztg-tftp_X.Y.Z_amd64.deb`
+and `ztg-tftp_X.Y.Z_arm64.deb`, for Ubuntu 24.04 or later and Debian 13 or later. Install with
+`sudo apt install ./ztg-tftp_X.Y.Z_amd64.deb`, then start ZTG TFTP from the application menu or run
+`ztg-tftp help`. The desktop app needs GTK 3 and WebKitGTK 4.1, which apt installs as dependencies.
+
+Ports 69 and 21 are below 1024. The package's postinst grants `/usr/bin/ztg-tftp` and
+`/usr/bin/ztg-tftp-desktop` only `CAP_NET_BIND_SERVICE`, the way Debian grants `ping` raw sockets,
+so a technician never runs either as root. File capabilities are not inherited across `exec`, so
+WebKitGTK's helper processes do not get it. `sudo setcap -r /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop`
+removes it; sessions then need a port of 1024 or higher. The package changes no firewall settings and
+installs no service: allow inbound UDP 69 or TCP 21 in ufw or firewalld yourself, and for service mode
+copy [service/ztg-tftp.service](service/ztg-tftp.service), changing `ExecStart` to `/usr/bin/ztg-tftp`.
+
+The packages are not code-signed. Verify them against `SHA256SUMS.txt` and the release's provenance
+attestation (`gh attestation verify ztg-tftp_X.Y.Z_amd64.deb --repo zerotrustgarage/tools`).
+
+Build on the target architecture (cgo links GTK, so arm64 builds on an arm64 machine):
+
+```sh
+sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev dpkg-dev
+app/build-linux.sh 0.4.0 out/linux
+node ci/metadata.mjs out/linux 0.4.0 linux/amd64
+installer/build-deb.sh out/linux 0.4.0 out/ztg-tftp_0.4.0_amd64.deb
+sudo ci/test-linux.sh out/ztg-tftp_0.4.0_amd64.deb 0.4.0
+```
+
+`ci/test-linux.sh` runs lintian, installs the package, checks the capability, serves TFTP on 69 and FTP
+mode on 21 as an ordinary user, opens the desktop window on Xvfb and purges. CI runs it on
+`ubuntu-24.04` and `ubuntu-24.04-arm`.
+
 ## Approved images and Scanner import
 
 `serve --manifest approved.json ROOT` serves only files listed by canonical relative name:
@@ -211,7 +243,8 @@ TLS syslog/Event Log forwarding, exact path remaps and per-MAC filename template
 `release-tftp.yml` builds on Linux without signing credentials, rebuilds and compares the unsigned
 executables, then signs the desktop app, CLI and MSI in the existing `tools-signing` environment.
 The release job tests signed packages on Windows before publishing attested downloads. Releases
-include an x64 MSI, portable ZIP, CycloneDX SBOM, third-party license texts and SHA-256 sums.
+include an x64 MSI, portable ZIP, Linux .deb packages for amd64 and arm64 (built and tested
+without a signing identity, not code-signed), CycloneDX SBOM, third-party license texts and SHA-256 sums.
 The MSI adds inbound UDP (TFTP) and TCP (FTP mode) program rules on Domain and Private profiles only and removes them on
 uninstall. It installs no service. The portable ZIP changes no firewall settings.
 Signing and publication run only by a manual workflow dispatch from main, subject to the signing

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=ZTG TFTP
+GenericName=TFTP and FTP server
+Comment=Time-boxed TFTP server and client. No authentication or encryption; never use for CUI.
+Exec=ztg-tftp-desktop
+Icon=ztg-tftp
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=tftp;ftp;firmware;network;
+StartupWMClass=ztg-tftp-desktop

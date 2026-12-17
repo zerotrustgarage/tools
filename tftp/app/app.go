@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,9 @@ func NewApp() *App {
 	return &App{ctx: ctx, cancel: cancel, session: session.New()}
 }
 func (a *App) Version() string { return version }
+
+// Platform lets the window word paths and firewall advice for the operating system it runs on.
+func (a *App) Platform() string { return goruntime.GOOS }
 func (a *App) Start(r session.Request) error {
 	a.transferMu.Lock()
 	defer a.transferMu.Unlock()

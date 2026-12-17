@@ -128,6 +128,21 @@ dnsmasq, Open TFTP Server, their CVE history and the gaps across them) is in
 | TF7 | T7: FTP server mode with one-time credentials, per-session cleartext risk acceptance, drop box uploads, TCP firewall rules, fuzzing and curl interop | High | Merged; TFTP 0.4.0 |
 | TF8 | T8: HTTPS server mode for `execute restore image url` (per-session certificate, standard library) | High | Planned after T7 review |
 | TF9 | T9: SCP server mode (image and configuration restore; needs `golang.org/x/crypto/ssh`) | Medium | Planned after T8 |
+| TF10 | T10: Linux desktop app and `.deb` for amd64 and arm64, `CAP_NET_BIND_SERVICE` for ports 69 and 21, install tests on both architectures, Linux jobs in `release-tftp.yml` (design section 18) | High | Implemented; in review |
+
+### Linux installers (all tools)
+
+Owner decision (December 17, 2026): every tool gets a Linux installer as a full desktop app, `.deb` only, for
+amd64 and arm64, trusted through build provenance attestations and `SHA256SUMS.txt` (no GPG key). Each tool is
+its own reviewed slice, in this order:
+
+| # | Item | Priority | Status |
+| --- | --- | --- | --- |
+| LX1 | TFTP (TF10): Wails window on GTK and WebKitGTK 4.1, `.deb`, `ubuntu-24.04-arm` runner | High | Implemented; in review |
+| LX2 | Readout: Tauri `.deb` bundle for both architectures from the desktop shell, which already builds and passes its Rust tests on Linux in CI; add a Linux launch and install test like `tftp/ci/test-linux.sh` | High | Planned after LX1 |
+| LX3 | Scanner: Linux window plus replacements for its Windows-only desktop code (launch actions for SSH, RDP and ping, toast alerts, power state, single instance); ICMP uses unprivileged ICMP sockets, so check `net.ipv4.ping_group_range` before granting any capability | Medium | Planned after LX2 |
+| LX4 | Copy: blocked. It designs and runs Robocopy jobs, and Robocopy exists only on Windows; a Linux build could only design jobs and read evidence. Needs an owner decision on whether that is useful | Low | Owner decision needed |
+| LX5 | Directory: blocked. Its AD client uses the Windows LDAP library for signed and sealed Negotiate binds (`engine/ad/open_nonwindows.go`), and the first signed release is slice D8. A Linux build would need a new Kerberos LDAP client | Low | Owner decision needed |
 
 ## 6. ZTG Directory
 

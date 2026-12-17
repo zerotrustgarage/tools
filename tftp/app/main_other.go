@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package main
 
@@ -7,9 +7,9 @@ import (
 	"os"
 )
 
-// The desktop app ships for Windows first (docs/design.md, slice S2). On
-// other platforms the CLI covers the same scans.
+// The desktop app is built for Windows and Linux. On other platforms the
+// ztg-tftp CLI covers the same sessions.
 func main() {
-	fmt.Fprintln(os.Stderr, "The ZTG TFTP desktop app currently runs on Windows. Use the ztg-tftp CLI on this platform.")
+	fmt.Fprintln(os.Stderr, "The ZTG TFTP desktop app runs on Windows and Linux. Use the ztg-tftp CLI on this platform.")
 	os.Exit(1)
 }

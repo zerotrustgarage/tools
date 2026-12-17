@@ -1,8 +1,9 @@
 # CLAUDE.md (tftp)
 
-ZTG TFTP, a TFTP server and client for technicians, in Go, with an FTP server mode for devices that cannot use TFTP.
+ZTG TFTP, a TFTP server and client for technicians, in Go, with an FTP server mode for devices that cannot use TFTP,
+for Windows (MSI, portable ZIP) and Linux (.deb, amd64 and arm64).
 Status: T1 and T2 merged; desktop, service and release packaging implemented; T7 (FTP mode) merged and ships in 0.4.0;
-T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
+T10 (Linux desktop and .deb, design section 18) in review; T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
 conventions (one folder per tool, GitHub-hosted runners, actions pinned by SHA, dependencies public for at least 14
 days) are in the root README.
 
@@ -25,12 +26,13 @@ Read `docs/design.md` before changing anything here, and `docs/research.md` for 
 10. One job: no bundled DHCP, DNS, SNTP or syslog server. FTP mode replaces TFTP for a session; it never runs beside it.
 
 Dependencies: standard library first; justify each new one in the commit message. Writing style: no em dashes.
-Slices (T1 to T9) are built one at a time, each reviewed before the next starts.
+Slices (T1 to T10) are built one at a time, each reviewed before the next starts.
 
 ## Checks
 
 The engine uses the standard library; platform upload controls use the Scanner-pinned x/sys version.
 `.github/workflows/tftp.yml` runs gofmt, vet for Linux and
 Windows, race tests, decoder fuzz seeds and bounded fuzzing, curl/tftp-hpa/atftp interop and cross builds for
-Linux and Windows (amd64 and arm64), plus native Windows upload and DACL tests. See README.md for commands and current
+Linux and Windows (amd64 and arm64), plus native Windows upload and DACL tests, and per-architecture Linux desktop
+builds with `.deb` install tests (`ci/test-linux.sh`) on `ubuntu-24.04` and `ubuntu-24.04-arm`. See README.md for commands and current
 scope. T2 is merged. Owner authorized all remaining slices on October 22, 2026.

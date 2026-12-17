@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package main
 
@@ -11,7 +11,6 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -39,7 +38,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = wails.Run(&options.App{
+	o := &options.App{
 		Title:     "ZTG TFTP",
 		Width:     1320,
 		Height:    820,
@@ -50,8 +49,7 @@ func main() {
 		},
 		// The app draws its own title bar (frontend/index.html, #titlebar) so the whole window
 		// follows the app's theme, as ZTG Scanner and ZTG Copy do. Frameless windows keep resizing;
-		// on Windows 11 they also keep the shadow and rounded corners because
-		// DisableFramelessWindowDecorations stays false.
+		// platform window options are in options_windows.go and options_linux.go.
 		Frameless:        true,
 		CSSDragProperty:  "--wails-draggable",
 		CSSDragValue:     "drag",
@@ -63,15 +61,9 @@ func main() {
 		},
 		OnShutdown: func(context.Context) { app.shutdown() },
 		Bind:       []interface{}{app},
-		Windows: &windows.Options{
-			Theme:               windows.SystemDefault,
-			DisableWindowIcon:   false,
-			WebviewUserDataPath: "", // default per-user location
-			// Keep the Windows 11 shadow and rounded corners on the frameless window.
-			DisableFramelessWindowDecorations: false,
-		},
-	})
-	if err != nil {
+	}
+	platformOptions(o)
+	if err := wails.Run(o); err != nil {
 		log.Fatal(err)
 	}
 }

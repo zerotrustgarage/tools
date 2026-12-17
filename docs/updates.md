@@ -62,6 +62,12 @@ does not download, verify or run an installer. Signed download verification is d
 [signing.md](signing.md). The Windows desktop apps currently target x64; this check does not
 claim that a Windows download can update Linux, macOS or an ARM64 CLI.
 
+Linux packages (TFTP first, design section 18 in `tftp/docs/design.md`) are published in the same
+release as the Windows installer, as `ztg-<tool>_<X.Y.Z>_amd64.deb` and `ztg-<tool>_<X.Y.Z>_arm64.deb`.
+They are not code-signed; `SHA256SUMS.txt` and the provenance attestation cover them. The checker still
+selects a release by its Windows installer name, and a release workflow publishes every platform's
+packages together or nothing, so on Linux the same check opens a release page that carries the `.deb`.
+
 Checks have a 15-second total deadline, a 4 MiB limit per page and a ten-page limit (100 releases
 per page). API redirects are refused. Rate limits and access restrictions are reported so the
 user can retry or view releases. No-releases is distinct from an up-to-date result. CLI JSON

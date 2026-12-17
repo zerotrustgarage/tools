@@ -1,0 +1,31 @@
+ZTG TFTP for Linux
+==================
+
+Start "ZTG TFTP" from the application menu, or run ztg-tftp help for the CLI.
+
+TFTP has no authentication or encryption. Never use for CUI. Prefer SCP,
+SFTP or HTTPS where the device supports them. Allowlisting is network access
+control and does not authenticate a device or user.
+
+FTP mode is for devices that cannot use TFTP. It is cleartext: its one-time
+password and every file cross the network unencrypted. Use it only on an
+isolated management link, never for CUI, and accept the risk each session.
+
+Ports: the package lets ztg-tftp and ztg-tftp-desktop bind ports below 1024
+(CAP_NET_BIND_SERVICE, set at install), so you never need to run them as
+root. Remove that with: sudo setcap -r /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop
+
+Firewall: the package changes no firewall settings and installs no service.
+If devices cannot connect, allow inbound UDP 69 (TFTP) or TCP 21 (FTP) on the
+intended interface, for example:
+  sudo ufw allow in on eth1 to any port 69 proto udp
+  sudo firewall-cmd --zone=internal --add-service=tftp
+TFTP sessions also use one UDP port per transfer unless you choose a single
+port, which matters for stateful firewalls; see the README.
+
+Sessions last 60 minutes by default. Closing the app stops its server.
+Uploads are opt-in, go to a separate private drop box and never overwrite
+or become served automatically. Collected files remain until deleted.
+
+Verify SHA256SUMS.txt and the release's GitHub provenance attestation:
+  gh attestation verify ztg-tftp_*.deb --repo zerotrustgarage/tools
