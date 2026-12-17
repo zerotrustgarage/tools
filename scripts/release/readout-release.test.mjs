@@ -85,6 +85,12 @@ test('the expected asset set names the update checker installer and the MSI', ()
   assert.throws(() => expectedAssets('1.2'), /not numeric/);
 });
 
+test('the published set adds both Debian packages, unsigned', () => {
+  const debs = expectedAssets('1.2.3', { linux: true }).filter((a) => a.name.endsWith('.deb'));
+  assert.deepEqual(debs.map((a) => a.name), ['ztg-readout_1.2.3_amd64.deb', 'ztg-readout_1.2.3_arm64.deb']);
+  assert.ok(debs.every((a) => a.signed === false));
+});
+
 function fixture() {
   const dir = tmp('readout-assets-');
   const inputs = { exe: 'exe', setup: 'setup', msi: 'msi', notices: 'notices' };
@@ -116,6 +122,17 @@ test('assemble produces exactly the expected set and verify-dist detects tamperi
     rmSync(join(out, 'ZTG-Readout-1.2.3-x64.msi'));
     await assert.rejects(verifyDist(out, '1.2.3'), /missing \[ZTG-Readout-1.2.3-x64.msi\]/);
     await assert.rejects(verifyDist(out, '1.2.4'), /asset set differs/);
+    writeFileSync(join(out, 'ZTG-Readout-1.2.3-x64.msi'), 'msi bytes');
+    await verifyDist(out, '1.2.3');
+
+    // The publish job adds the Debian packages and their checksums, then checks with linux.
+    await assert.rejects(verifyDist(out, '1.2.3', { linux: true }), /missing \[ztg-readout_1.2.3_amd64.deb,ztg-readout_1.2.3_arm64.deb\]/);
+    for (const arch of ['amd64', 'arm64']) writeFileSync(join(out, `ztg-readout_1.2.3_${arch}.deb`), `${arch} deb`);
+    await assert.rejects(verifyDist(out, '1.2.3'), /unexpected \[ztg-readout_1.2.3_amd64.deb,ztg-readout_1.2.3_arm64.deb\]/);
+    await assert.rejects(verifyDist(out, '1.2.3', { linux: true }), /does not list ztg-readout_1.2.3_amd64.deb/);
+    const sums = execFileSync('sha256sum', ['ztg-readout_1.2.3_amd64.deb', 'ztg-readout_1.2.3_arm64.deb'], { cwd: out, encoding: 'utf8' });
+    writeFileSync(join(out, 'SHA256SUMS.txt'), readFileSync(join(out, 'SHA256SUMS.txt'), 'utf8') + sums);
+    await verifyDist(out, '1.2.3', { linux: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

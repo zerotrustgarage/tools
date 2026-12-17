@@ -373,10 +373,31 @@ do not include the MSI yet.
 
 The UI itself needs a real Windows machine (WebView2 does not run under Wine).
 
+## Linux build and test
+
+Readout for Linux is a `.deb` for amd64 and arm64 (Ubuntu 24.04 or later, Debian 13 or later) with
+the same frontend and Rust shell on WebKitGTK 4.1. It installs `/usr/bin/ztg-readout`, an
+application menu entry that opens `.md` files, and its notices. Install it with
+`sudo apt install ./ztg-readout_<version>_amd64.deb`. Packages are built natively, one per
+architecture, since WebKitGTK cannot be cross-linked:
+
+```bash
+exe=$(readout/installer/build-linux.sh)                  # Tauri CLI, production build, no bundler
+node scripts/notices.mjs readout out/THIRD-PARTY-NOTICES.txt x86_64-unknown-linux-gnu   # or aarch64-unknown-linux-gnu
+readout/installer/build-deb.sh "$exe" out/THIRD-PARTY-NOTICES.txt <version> out/ztg-readout_<version>_amd64.deb
+sudo readout/installer/test-linux.sh out/ztg-readout_<version>_amd64.deb <version> readout/test/corpus/ai-report.md [screenshots]
+```
+
+The test runs lintian, installs the package, checks the files and the Markdown association, opens
+the window as an ordinary user on Xvfb with no file and with a sample (which must stay byte for
+byte unchanged), and purges. CI runs it on `ubuntu-24.04` and `ubuntu-24.04-arm`. The packages are
+not code-signed: `SHA256SUMS.txt` and the release's provenance attestation cover them.
+
 ## Release
 
 Releases are built and signed only by `.github/workflows/release-readout.yml`, run by hand
-from `main`. See [docs/signing.md](../docs/signing.md).
+from `main`. See [docs/signing.md](../docs/signing.md). The same run builds, tests and publishes
+the Linux `.deb` packages, with no signing identity.
 
 Installer switches for RMM and Intune: `/S` installs silently per machine; uninstall with
 `"%ProgramFiles%\ZTG Readout\uninstall.exe" /S`. Exit code 4 means the Microsoft Edge WebView2

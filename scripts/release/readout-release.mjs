@@ -7,12 +7,15 @@
 //   node scripts/release/readout-release.mjs check [--tag readout-vX.Y.Z] [--print-version] [--require-newer]
 //   node scripts/release/readout-release.mjs manifest <version>
 //   node scripts/release/readout-release.mjs assemble --version V --exe F --setup F --msi F --notices F --out DIR
-//   node scripts/release/readout-release.mjs verify-dist <dir> <version>
+//   node scripts/release/readout-release.mjs verify-dist <dir> <version> [--linux]
 //   node scripts/release/readout-release.mjs dry-run-manifest <dir> <version>
 //
 // assemble copies the built files to their release names and writes SHA256SUMS.txt.
 // verify-dist fails unless the directory holds exactly the expected assets and every checksum
 // matches. dry-run-manifest prints the names and SHA-256 of a verified directory as JSON.
+// --linux adds the two Debian packages, which the release workflow builds on native runners and
+// adds to the signed Windows set in its publish job; they are not code-signed, only checksummed
+// and attested.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,15 +28,23 @@ export const PRODUCT = 'ZTG Readout';
 export const MANUFACTURER = 'Proudlock Technology LLC';
 export const TAG_PREFIX = 'readout-v';
 export const CHECKSUMS = 'SHA256SUMS.txt';
+export const DEB_ARCHES = ['amd64', 'arm64'];
 const VERSION_PATTERN = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
-/** The files a Readout release must carry. Setup.exe is the name the update checker selects. */
-export function expectedAssets(version) {
+/**
+ * The files a Readout release must carry. Setup.exe is the name the update checker selects.
+ * With linux, the published set also carries ztg-readout_<version>_<arch>.deb per DEB_ARCHES.
+ */
+export function expectedAssets(version, { linux = false } = {}) {
   assertVersion(version);
+  const debs = linux
+    ? DEB_ARCHES.map((arch) => ({ name: `ztg-readout_${version}_${arch}.deb`, role: `deb-${arch}`, signed: false }))
+    : [];
   return [
     { name: `ZTG-Readout-${version}-Setup.exe`, role: 'installer', signed: true },
     { name: `ZTG-Readout-${version}-x64.msi`, role: 'msi', signed: true },
     { name: `ztg-readout-${version}.exe`, role: 'portable-exe', signed: true },
+    ...debs,
     { name: 'THIRD-PARTY-NOTICES.txt', role: 'notices', signed: false },
     { name: CHECKSUMS, role: 'checksums', signed: false },
   ];
@@ -161,8 +172,8 @@ export async function assemble({ version, exe, setup, msi, notices, out }) {
 }
 
 /** Throws unless dir holds exactly the expected assets and SHA256SUMS.txt covers the rest. */
-export async function verifyDist(dir, version) {
-  const expected = expectedAssets(version).map((a) => a.name).sort();
+export async function verifyDist(dir, version, options = {}) {
+  const expected = expectedAssets(version, options).map((a) => a.name).sort();
   const found = (await readdir(dir)).sort();
   const missing = expected.filter((n) => !found.includes(n));
   const extra = found.filter((n) => !expected.includes(n));
@@ -233,9 +244,10 @@ async function main(argv) {
     await assemble({ version: o.version, exe: o.exe, setup: o.setup, msi: o.msi, notices: o.notices, out: o.out });
     await verifyDist(o.out, o.version);
     console.error(`Assembled ${o.out}`);
-  } else if (command === 'verify-dist' && rest.length === 2) {
-    await verifyDist(rest[0], rest[1]);
-    console.error(`${rest[0]} holds exactly the expected Readout ${rest[1]} assets and their checksums match.`);
+  } else if (command === 'verify-dist' && (rest.length === 2 || (rest.length === 3 && rest[2] === '--linux'))) {
+    const linux = rest[2] === '--linux';
+    await verifyDist(rest[0], rest[1], { linux });
+    console.error(`${rest[0]} holds exactly the expected Readout ${rest[1]} assets${linux ? ', Linux packages included,' : ''} and their checksums match.`);
   } else if (command === 'dry-run-manifest' && rest.length === 2) {
     console.log(JSON.stringify(await dryRunManifest(rest[0], rest[1]), null, 2));
   } else {

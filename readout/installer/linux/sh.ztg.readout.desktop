@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=ZTG Readout
+GenericName=Markdown editor and viewer
+Comment=Read and edit Markdown with a preview that keeps the source you did not change
+Exec=ztg-readout %f
+Icon=ztg-readout
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/markdown;text/x-markdown;
+Keywords=markdown;md;documentation;obsidian;
+StartupWMClass=ztg-readout

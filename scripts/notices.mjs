@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Writes THIRD-PARTY-NOTICES.txt for a tool: the license text of every npm package in the
-// production bundle and every Rust crate compiled into the Windows binary. MIT, BSD and Apache
+// production bundle and every Rust crate compiled into the Windows or Linux binary. MIT, BSD and Apache
 // licenses require their notices to travel with redistributed binaries, and the installer ships
 // this file beside the executable.
 //
-//   node scripts/notices.mjs <app dir> <output file>
+//   node scripts/notices.mjs <app dir> <output file> [rust target]
 //
-// The Rust list uses `cargo metadata --filter-platform x86_64-pc-windows-msvc`, so it covers what
-// the Windows build links, and it fails if a crate's source is not on disk (run cargo fetch
+// The Rust list uses `cargo metadata --filter-platform <rust target>` (default
+// x86_64-pc-windows-msvc; the Linux packages pass x86_64- or aarch64-unknown-linux-gnu), so it
+// covers what that build links, and it fails if a crate's source is not on disk (run cargo fetch
 // first) rather than silently omitting a notice.
 //
 // A few packages publish no license file. For those the standard SPDX text of their declared
@@ -21,7 +22,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\.|-|$)/i;
-const RUST_TARGET = 'x86_64-pc-windows-msvc';
+const RUST_TARGETS = ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu'];
 const SPDX_DIR = join(dirname(fileURLToPath(import.meta.url)), 'licenses');
 // For "A OR B" the redistributor picks one; prefer the shortest obligations.
 const SPDX_PREFERENCE = ['MIT', 'BSD-3-Clause', 'Apache-2.0', 'MPL-2.0'];
@@ -92,10 +93,10 @@ function npmPackages(appDir) {
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function rustCrates(appDir) {
+function rustCrates(appDir, target) {
   const manifest = join(appDir, 'src-tauri', 'Cargo.toml');
   const meta = JSON.parse(
-    execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', RUST_TARGET, '--manifest-path', manifest], {
+    execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', target, '--manifest-path', manifest], {
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
     }),
@@ -121,14 +122,14 @@ function section(title, packages) {
     .join('\n');
 }
 
-const [appArg, outArg] = process.argv.slice(2);
-if (!appArg || !outArg) {
-  console.error('Usage: notices.mjs <app dir> <output file>');
+const [appArg, outArg, targetArg = RUST_TARGETS[0]] = process.argv.slice(2);
+if (!appArg || !outArg || !RUST_TARGETS.includes(targetArg)) {
+  console.error(`Usage: notices.mjs <app dir> <output file> [${RUST_TARGETS.join('|')}]`);
   process.exit(2);
 }
 const appDir = resolve(appArg);
 const npm = npmPackages(appDir);
-const rust = rustCrates(appDir);
+const rust = rustCrates(appDir, targetArg);
 if (npm.length === 0 || rust.length === 0) throw new Error('No npm packages or no crates were found; refusing to write an incomplete notices file');
 const unresolved = npm.filter((p) => p.license === 'see text' && p.texts.length === 0);
 if (unresolved.length > npm.length / 10) throw new Error(`Could not read ${unresolved.length} npm package manifests; is node_modules installed?`);

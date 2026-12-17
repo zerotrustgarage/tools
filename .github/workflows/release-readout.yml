@@ -1,6 +1,7 @@
 name: Release ZTG Readout
 
-# Builds, signs and publishes the Windows installer (Setup.exe), the MSI and the portable exe.
+# Builds, signs and publishes the Windows installer (Setup.exe), the MSI and the portable exe,
+# and Linux .deb packages for amd64 and arm64.
 # Run it by hand from main. The same asset set is dry-run unsigned on every pull request
 # (ci.yml, readout-release-dryrun); docs/release-readiness-readout.md says what each proves.
 #
@@ -22,6 +23,10 @@ name: Release ZTG Readout
 #   job's id-token: write makes the OIDC request token available job-wide.
 # - windows-test installs the signed MSI on a real Windows runner and checks signatures and
 #   the install, repair, launch and uninstall lifecycle. It holds no signing identity.
+# - linux builds each .deb natively (ubuntu-24.04, ubuntu-24.04-arm; WebKitGTK cannot be
+#   cross-linked) from a clean checkout with no cache, packages it twice to prove the package
+#   is reproducible, and installs, launches and purges it. Linux packages are not code-signed:
+#   SHA256SUMS.txt and the provenance attestation cover them. It holds no secret.
 # - publish attests provenance and creates the GitHub release; it holds no signing identity.
 on:
   workflow_dispatch:
@@ -198,8 +203,53 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  linux:
+    name: Linux .deb (${{ matrix.arch }})
+    timeout-minutes: 45
+    needs: build
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            rust: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            rust: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      RUST_TARGET: ${{ matrix.rust }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev dpkg-dev lintian xvfb x11-utils desktop-file-utils
+      - run: npm ci
+      - name: Build, inventory, package twice and compare
+        run: |
+          set -euo pipefail
+          test "$(node scripts/release/readout-release.mjs check --print-version)" = "$VERSION"
+          exe=$(readout/installer/build-linux.sh)
+          mkdir -p dist
+          node scripts/notices.mjs readout "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" "$RUST_TARGET"
+          readout/installer/build-deb.sh "$exe" "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" "$VERSION" "dist/ztg-readout_${VERSION}_$ARCH.deb"
+          readout/installer/build-deb.sh "$exe" "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" "$VERSION" "$RUNNER_TEMP/again.deb"
+          cmp "dist/ztg-readout_${VERSION}_$ARCH.deb" "$RUNNER_TEMP/again.deb"
+      - name: Install, open a window with and without a file, purge
+        run: sudo readout/installer/test-linux.sh "dist/ztg-readout_${VERSION}_$ARCH.deb" "$VERSION" readout/test/corpus/ai-report.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readout-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: [build, sign, windows-test]
+    needs: [build, sign, windows-test, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -211,12 +261,20 @@ jobs:
           name: readout-signed
           path: dist
       - run: cd dist && sha256sum --check --strict SHA256SUMS.txt
-      # Public repository: attestations are available on every plan, so every release is attested.
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          subject-path: |
-            dist/*.exe
-            dist/*.msi
+          pattern: readout-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Add the Linux packages to the checksums
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          for arch in amd64 arm64; do test -f "ztg-readout_${VERSION}_$arch.deb"; done
+          sha256sum ztg-readout_*.deb >> SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
@@ -226,7 +284,14 @@ jobs:
       - name: Check the download set again
         env:
           VERSION: ${{ needs.build.outputs.version }}
-        run: node src/scripts/release/readout-release.mjs verify-dist dist "$VERSION"
+        run: node src/scripts/release/readout-release.mjs verify-dist dist "$VERSION" --linux
+      # Public repository: attestations are available on every plan, so every release is attested.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.exe
+            dist/*.msi
+            dist/*.deb
       - name: Create the GitHub release
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -234,5 +299,5 @@ jobs:
         run: |
           set -euo pipefail
           node src/scripts/ci/github-release.mjs "readout-v$VERSION" "ZTG Readout $VERSION" \
-            "Signed Windows installer (Setup.exe), x64 MSI and portable exe for ZTG Readout $VERSION. Verify downloads against SHA256SUMS.txt; build provenance is attested (gh attestation verify <file> --repo $GITHUB_REPOSITORY)." \
+            "Signed Windows installer (Setup.exe), x64 MSI and portable exe, and Linux .deb packages for amd64 and arm64 (Ubuntu 24.04 or later, Debian 13 or later), for ZTG Readout $VERSION. The .deb packages are not code-signed. Verify downloads against SHA256SUMS.txt; build provenance is attested (gh attestation verify <file> --repo $GITHUB_REPOSITORY)." \
             dist/*
