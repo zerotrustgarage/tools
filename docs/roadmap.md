@@ -139,8 +139,8 @@ its own reviewed slice, in this order:
 | # | Item | Priority | Status |
 | --- | --- | --- | --- |
 | LX1 | TFTP (TF10): Wails window on GTK and WebKitGTK 4.1, `.deb`, `ubuntu-24.04-arm` runner | High | Merged; TFTP 0.5.0 |
-| LX2 | Readout: `.deb` for both architectures from the Tauri desktop shell (`readout/installer/build-linux.sh`, `build-deb.sh`, `test-linux.sh`), packaged with the shared `scripts/linux/deb.sh`, which TFTP now uses too; Linux jobs in `ci.yml` and `release-readout.yml` | High | In review |
-| LX3 | Scanner: Linux window and adapters for its Windows-only desktop code (device actions from fixed system paths, Open with path rules, notifications, power saver), `.deb` with no capabilities (unprivileged ping sockets), Linux jobs in `scanner.yml` and `release-scanner.yml` (design S7) | Medium | In review |
+| LX2 | Readout: `.deb` for both architectures from the Tauri desktop shell (`readout/installer/build-linux.sh`, `build-deb.sh`, `test-linux.sh`), packaged with the shared `scripts/linux/deb.sh`, which TFTP now uses too; Linux jobs in `ci.yml` and `release-readout.yml` | High | Released; Readout 0.3.0 |
+| LX3 | Scanner: Linux window and adapters for its Windows-only desktop code (device actions from fixed system paths, Open with path rules, notifications, power saver), `.deb` with no capabilities (unprivileged ping sockets), Linux jobs in `scanner.yml` and `release-scanner.yml` (design S7) | Medium | Released; Scanner 0.8.0 |
 | LX4 | Copy: blocked. It designs and runs Robocopy jobs, and Robocopy exists only on Windows; a Linux build could only design jobs and read evidence. Needs an owner decision on whether that is useful | Low | Owner decision needed |
 | LX5 | Directory: blocked. Its AD client uses the Windows LDAP library for signed and sealed Negotiate binds (`engine/ad/open_nonwindows.go`), and the first signed release is slice D8. A Linux build would need a new Kerberos LDAP client | Low | Owner decision needed |
 
