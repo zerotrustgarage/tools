@@ -114,7 +114,7 @@ func TestFTPStartRequirements(t *testing.T) {
 		"no credentials":    func(c *server.Config) { c.Password = "" },
 		"single port":       func(c *server.Config) { c.SinglePort = true },
 		"bad passive range": func(c *server.Config) { c.PassiveMin, c.PassiveMax = 80, 90 },
-		"bad protocol":      func(c *server.Config) { c.Protocol = "sftp" },
+		"bad protocol":      func(c *server.Config) { c.Protocol = "gopher" },
 	} {
 		c := ftpConfig(t, false)
 		c.Audit, c.Bind, c.Duration = io.Discard, "127.0.0.1", time.Minute

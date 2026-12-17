@@ -30,8 +30,11 @@ const (
 	FTP  = "ftp"
 )
 
-// Banner states the protocol's limits before a client can send anything (design section 16).
-const FTPBanner = "ZTG TFTP in FTP mode. Cleartext: the password and files are not encrypted. Never use for CUI."
+// Banners state the protocol's limits before a client can send anything (design sections 16 and 19).
+const (
+	FTPBanner  = "ZTG TFTP in FTP mode. Cleartext: the password and files are not encrypted. Never use for CUI."
+	FTPSBanner = "ZTG TFTP in FTPS mode. Send AUTH TLS before logging in; data connections need PROT P. Not FedRAMP authorized or CMMC validated."
+)
 
 // FTP limits (design section 16). Control and data connections are cut when the session ends.
 const (
@@ -119,6 +122,9 @@ type ftpConn struct {
 	epsvAll     bool
 	pasv        *net.TCPListener
 	active      netip.AddrPort
+	secured     bool // FTPS: the control connection runs over TLS
+	pbsz        bool // FTPS: PBSZ 0 received
+	protected   bool // FTPS: PROT P received; data connections run over TLS
 }
 
 // control is the current control connection, for the goroutine that ends the session.
@@ -151,7 +157,11 @@ func (f *ftpConn) finish(r *audit.Record, started time.Time) {
 func (f *ftpConn) serve() {
 	defer f.closeData()
 	f.r = bufio.NewReaderSize(f.conn, ftpwire.MaxLine)
-	if f.reply(220, FTPBanner) != nil {
+	banner := FTPBanner
+	if f.ftps() {
+		banner = FTPSBanner
+	}
+	if f.reply(220, banner) != nil {
 		return
 	}
 	for f.ctx.Err() == nil {
@@ -203,7 +213,11 @@ func (f *ftpConn) handle(c ftpwire.Command) bool {
 		return ok(215, "UNIX Type: L8")
 	case "FEAT":
 		f.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
-		_, e := io.WriteString(f.conn, "211-Features:\r\n EPRT\r\n EPSV\r\n MDTM\r\n PASV\r\n SIZE\r\n UTF8\r\n211 End\r\n")
+		tls := ""
+		if f.ftps() {
+			tls = " AUTH TLS\r\n PBSZ\r\n PROT\r\n"
+		}
+		_, e := io.WriteString(f.conn, "211-Features:\r\n"+tls+" EPRT\r\n EPSV\r\n MDTM\r\n PASV\r\n SIZE\r\n UTF8\r\n211 End\r\n")
 		return e == nil
 	case "OPTS":
 		if strings.EqualFold(c.Arg, "UTF8 ON") {
@@ -213,10 +227,18 @@ func (f *ftpConn) handle(c ftpwire.Command) bool {
 	case "HELP":
 		return ok(214, "See RFC 959. Uploads go to a private drop box; nothing is changed or deleted.")
 	case "AUTH", "PBSZ", "PROT", "CCC", "ADAT", "MIC", "CONF", "ENC":
-		return ok(502, "FTPS is not offered: this server is cleartext.")
+		if !f.ftps() {
+			return ok(502, "FTPS is not offered: this server is cleartext.")
+		}
+		return f.security(c)
 	case "USER":
 		if f.authed {
 			return ok(503, "Already logged in.")
+		}
+		if f.ftps() && !f.secured {
+			// RFC 4217 section 4: a server may require TLS before USER; this one always does, so the
+			// one-time password never crosses the network in cleartext.
+			return ok(530, "Send AUTH TLS before logging in.")
 		}
 		f.user = c.Arg
 		return ok(331, "Password required.")
@@ -331,6 +353,9 @@ func (f *ftpConn) login(password string) bool {
 		f.authed = true
 		r.Result = "complete"
 		f.finish(&r, f.started)
+		if f.ftps() {
+			return f.reply(230, "Logged in over TLS. Send PBSZ 0 and PROT P before transferring.") == nil
+		}
 		return f.reply(230, "Logged in. Cleartext session: never transfer CUI.") == nil
 	}
 	f.failures++
@@ -465,6 +490,9 @@ func (f *ftpConn) port(c ftpwire.Command) bool {
 // openData connects the data channel; passive connections must come from the control peer's IP.
 func (f *ftpConn) openData() (net.Conn, string, error) {
 	defer f.closeData()
+	if f.ftps() && !f.protected {
+		return nil, "", errUnprotected
+	}
 	if f.pasv != nil {
 		ln := f.pasv
 		ln.SetDeadline(time.Now().Add(ftpDataAccept))
@@ -548,8 +576,7 @@ func (f *ftpConn) retr(arg string) bool {
 	}
 	conn, mode, e := f.openData()
 	if e != nil {
-		r.Reason = "data-connection-failed"
-		return f.reply(425, "Cannot open a data connection.") == nil
+		return f.dataRefused(&r, e)
 	}
 	r.Options = f.options(mode)
 	data := newDataConn(f.ctx, conn)
@@ -558,11 +585,16 @@ func (f *ftpConn) retr(arg string) bool {
 		r.Result, r.Reason = "aborted", "control-connection-lost"
 		return false
 	}
+	stream, e := f.stream(data)
+	if e != nil {
+		r.Result, r.Reason = "aborted", "tls-handshake-failed"
+		return f.reply(425, "TLS on the data connection failed.") == nil
+	}
 	h := sha256.New()
-	n, e := io.Copy(data, io.TeeReader(f.s.progressReader(file, r), h))
+	n, e := io.Copy(stream, io.TeeReader(f.s.progressReader(file, r), h))
 	r.Bytes, r.SHA256 = n, hex.EncodeToString(h.Sum(nil))
 	if e == nil {
-		e = data.Close()
+		e = stream.Close()
 	}
 	return f.done(&r, e, "Transfer complete.")
 }
@@ -617,8 +649,7 @@ func (f *ftpConn) stor(arg string) bool {
 	defer upload.Close()
 	conn, mode, e := f.openData()
 	if e != nil {
-		r.Reason = "data-connection-failed"
-		return f.reply(425, "Cannot open a data connection.") == nil
+		return f.dataRefused(&r, e)
 	}
 	r.Options = f.options(mode)
 	data := newDataConn(f.ctx, conn)
@@ -627,8 +658,14 @@ func (f *ftpConn) stor(arg string) bool {
 		r.Result, r.Reason = "aborted", "control-connection-lost"
 		return false
 	}
+	stream, e := f.stream(data)
+	if e != nil {
+		r.Result, r.Reason = "aborted", "tls-handshake-failed"
+		return f.reply(425, "TLS on the data connection failed.") == nil
+	}
+	defer stream.Close()
 	h := sha256.New()
-	n, e := copyUpload(f.s.progressWriter(upload, r), h, data)
+	n, e := copyUpload(f.s.progressWriter(upload, r), h, stream)
 	r.Bytes, r.SHA256 = n, hex.EncodeToString(h.Sum(nil))
 	if e == nil {
 		if e = f.ctx.Err(); e == nil {
@@ -697,8 +734,7 @@ func (f *ftpConn) list(c ftpwire.Command) bool {
 	}
 	conn, mode, e := f.openData()
 	if e != nil {
-		r.Reason = "data-connection-failed"
-		return f.reply(425, "Cannot open a data connection.") == nil
+		return f.dataRefused(&r, e)
 	}
 	r.Options = map[string]string{"data": mode}
 	data := newDataConn(f.ctx, conn)
@@ -706,6 +742,11 @@ func (f *ftpConn) list(c ftpwire.Command) bool {
 	if f.reply(150, "Sending listing.") != nil {
 		r.Result, r.Reason = "aborted", "control-connection-lost"
 		return false
+	}
+	stream, e := f.stream(data)
+	if e != nil {
+		r.Result, r.Reason = "aborted", "tls-handshake-failed"
+		return f.reply(425, "TLS on the data connection failed.") == nil
 	}
 	var b strings.Builder
 	now := time.Now()
@@ -716,10 +757,10 @@ func (f *ftpConn) list(c ftpwire.Command) bool {
 			b.WriteString(ftpwire.ListLine(v.Name, v.Dir, v.Size, v.ModTime, now))
 		}
 	}
-	n, e := io.WriteString(data, b.String())
+	n, e := io.WriteString(stream, b.String())
 	r.Bytes = int64(n)
 	if e == nil {
-		e = data.Close()
+		e = stream.Close()
 	}
 	return f.done(&r, e, "Listing complete.")
 }
