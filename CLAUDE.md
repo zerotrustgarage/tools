@@ -6,7 +6,7 @@ release workflow and `CLAUDE.md`. Read the tool's own file before changing it:
 - `readout/`: ZTG Readout, a source-faithful Markdown editor and viewer (TypeScript, Tauri).
   See `readout/CLAUDE.md`.
 - `scanner/`: ZTG Scanner, network discovery and inventory (Go). See `scanner/CLAUDE.md`.
-- `tftp/`: ZTG TFTP, a TFTP server and client (Go, CLI and Windows desktop app, service mode and release packaging). See `tftp/CLAUDE.md`.
+- `tftp/`: ZTG TFTP, a TFTP server and client (Go, CLI and desktop app for Windows and Linux, service mode and release packaging). See `tftp/CLAUDE.md`.
 - `directory/`: ZTG Directory, Active Directory and Microsoft 365 management installed per customer (plan,
   slice D1 in development; live LDAP validation pending). See `directory/CLAUDE.md`.
 
@@ -18,7 +18,7 @@ release workflow and `CLAUDE.md`. Read the tool's own file before changing it:
    `.github/workflows/release-<tool>.yml`. Shared code lives in `scripts/` only when a second
    tool uses it.
 2. The repository is public. Every workflow runs on GitHub-hosted runners (`ubuntu-24.04`,
-   `windows-2025`), never on the organization's self-hosted pool: anyone can open a pull request
+   `ubuntu-24.04-arm` for native arm64 Linux builds, `windows-2025`), never on the organization's self-hosted pool: anyone can open a pull request
    here, and its workflow would run inside the organization's network. Windows executables are
    cross-compiled on Linux and tested on a Windows runner. Actions are pinned by commit SHA.
 3. Dependencies: exact versions, lockfiles committed, new versions only after 14 days public

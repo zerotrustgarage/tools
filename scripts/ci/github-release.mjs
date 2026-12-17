@@ -34,6 +34,7 @@ try {
       : name.endsWith('.msi') ? 'application/x-msi'
       : name.endsWith('.zip') ? 'application/zip'
       : name.endsWith('.json') ? 'application/json'
+      : name.endsWith('.deb') ? 'application/vnd.debian.binary-package'
       : 'text/plain';
     await call(upload, {
       method: 'POST',

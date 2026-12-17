@@ -1,0 +1,16 @@
+#!/bin/sh
+# Ports 69 (TFTP) and 21 (FTP mode) are below 1024. Grant only the right to bind
+# them, as Debian's ping does for raw sockets, so a technician never runs the app
+# as root. The capability is on these two files only; WebKitGTK's helper processes
+# and anything they start do not inherit it. Remove it with
+#   sudo setcap -r /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop
+# to require ports of 1024 or higher.
+set -e
+if [ "$1" = configure ]; then
+  for f in /usr/bin/ztg-tftp /usr/bin/ztg-tftp-desktop; do
+    if ! setcap cap_net_bind_service=+ep "$f"; then
+      echo "ztg-tftp: could not let $f use ports below 1024; use port 1024 or higher instead" >&2
+    fi
+  done
+fi
+exit 0

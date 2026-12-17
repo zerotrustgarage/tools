@@ -248,6 +248,7 @@ session; it does not make the password protected.
 | T7 | FTP server mode (section 16): protocol switch in the CLI and desktop app, one-time credentials, cleartext risk acceptance, TCP firewall rules | Merged; ships in 0.4.0 |
 | T8 | HTTPS server mode for devices that download images from a URL (FortiOS `execute restore image url`), per-session certificate, standard library only | Planned (section 17) |
 | T9 | SCP server mode, which also covers configuration restore; needs `golang.org/x/crypto/ssh`, justified when the slice starts | Planned (section 17) |
+| T10 | Linux desktop app and Debian packages for amd64 and arm64 (section 18) | Implemented; in review |
 
 Each slice is reviewed before the next starts.
 
@@ -353,3 +354,26 @@ Sources: FortiOS 8.0.0 CLI reference, `execute restore` and `execute backup`
 docs.fortinet.com/document/fortigate/8.0.0/cli-reference/229031989/execute-backup); `config system fips-cc`
 (docs.fortinet.com/document/fortigate/7.2.4/cli-reference/118620/config-system-fips-cc); Fortinet Community,
 "Technical Tip: How to enable FIPS-CC mode" (community.fortinet.com/fortigate-3/technical-tip-how-to-enable-fips-cc-mode-98314).
+
+## 18. Linux desktop and packages (T10)
+
+Owner decision (December 17, 2026): every ZTG tool gets a Linux installer as a full desktop app, packaged as
+`.deb` for amd64 and arm64, trusted through build provenance attestations rather than a new signing key. TFTP
+is the first slice.
+
+- The desktop app is the same Wails v2 window and frontend, linked to GTK 3 and WebKitGTK 4.1 through cgo
+  (`webkit2_41` build tag). `main_desktop.go` is shared; `options_windows.go` and `options_linux.go` hold the
+  platform window options. The app reports its platform so the window words paths (`/srv/tftp`) and firewall
+  advice (ufw, firewalld) for Linux.
+- cgo means no cross-compilation: each architecture builds on its own GitHub-hosted runner (`ubuntu-24.04`,
+  `ubuntu-24.04-arm`). The CLI stays pure Go and statically linked.
+- Privileged ports: the postinst grants `CAP_NET_BIND_SERVICE` to the two programs only. Nothing runs as root,
+  no other capability is granted, and file capabilities do not pass to WebKitGTK's helper processes.
+  Principle 3 (scope guard) and every other limit are unchanged; the capability only removes the need for root.
+- Like the MSI, the package installs no service and changes no firewall. The systemd unit in `service/` stays
+  a manual, documented step.
+- Trust: no code signature. `SHA256SUMS.txt` lists the packages, and the release's provenance attestation covers
+  them. Linux packages are built and tested in their own release jobs with no signing identity.
+- `Depends` comes from `dpkg-shlibdeps` on the desktop binary (t64 library names), so packages target Ubuntu
+  24.04 or later and Debian 13 or later. Packages are reproducible for a given commit and `SOURCE_DATE_EPOCH`.
+- Check for updates is unchanged: it opens the release page, which carries the Windows and Linux downloads.

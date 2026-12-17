@@ -3,6 +3,8 @@ name: Release ZTG TFTP
 # Manual main-only release. Third-party compilation has no signing identity;
 # signing has no Go toolchain or third-party build scripts. Windows tests and
 # publication have no signing identity. All runners are GitHub-hosted.
+# Linux .deb packages are built and tested per architecture without any signing
+# identity; they are not code-signed and are covered by the provenance attestation.
 on:
   workflow_dispatch:
 
@@ -156,9 +158,51 @@ jobs:
           -Portable "dist/ZTG-TFTP-$env:VERSION-x64-portable.zip"
           -Version $env:VERSION -RequireSignatures
 
+  linux:
+    name: Linux .deb (${{ matrix.arch }})
+    timeout-minutes: 30
+    needs: build
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - run: scripts/ci/install-go.sh
+      - run: scripts/ci/apt-install.sh libgtk-3-dev libwebkit2gtk-4.1-dev dpkg-dev lintian xvfb x11-utils desktop-file-utils curl
+      - name: Build twice and compare, inventory, package
+        run: |
+          set -euo pipefail
+          (cd tftp/app && go vet -tags desktop,production,webkit2_41 ./...)
+          tftp/app/build-linux.sh "$VERSION" out/tftp-linux
+          tftp/app/build-linux.sh "$VERSION" "$RUNNER_TEMP/tftp-rebuild"
+          cmp out/tftp-linux/ztg-tftp-desktop "$RUNNER_TEMP/tftp-rebuild/ztg-tftp-desktop"
+          cmp out/tftp-linux/ztg-tftp "$RUNNER_TEMP/tftp-rebuild/ztg-tftp"
+          node tftp/ci/metadata.mjs out/tftp-linux "$VERSION" "linux/$ARCH"
+          tftp/installer/build-deb.sh out/tftp-linux "$VERSION" "dist/ztg-tftp_${VERSION}_$ARCH.deb"
+      - name: Install, serve, open the window and purge
+        run: sudo tftp/ci/test-linux.sh "dist/ztg-tftp_${VERSION}_$ARCH.deb" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tftp-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     timeout-minutes: 10
-    needs: [build, sign, windows-test]
+    needs: [build, sign, windows-test, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -170,6 +214,20 @@ jobs:
           name: tftp-signed
           path: dist
       - run: cd dist && sha256sum --check --strict SHA256SUMS.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tftp-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Add the Linux packages to the checksums
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          for arch in amd64 arm64; do test -f "ztg-tftp_${VERSION}_$arch.deb"; done
+          sha256sum ztg-tftp_*.deb >> SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
@@ -185,4 +243,4 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           node src/scripts/ci/github-release.mjs "tftp-v$VERSION" "ZTG TFTP $VERSION" \
-            "Signed Windows x64 MSI and portable ZIP for ZTG TFTP $VERSION. Includes the desktop app, CLI, CycloneDX SBOM and license notices. Verify SHA256SUMS.txt and provenance with gh attestation verify <file> --repo $GITHUB_REPOSITORY." dist/*
+            "Signed Windows x64 MSI and portable ZIP, and Linux .deb packages for amd64 and arm64 (Ubuntu 24.04 or later, Debian 13 or later), for ZTG TFTP $VERSION. Each includes the desktop app, CLI, CycloneDX SBOM and license notices. The .deb packages are not code-signed: verify SHA256SUMS.txt and provenance with gh attestation verify <file> --repo $GITHUB_REPOSITORY." dist/*
