@@ -3,7 +3,7 @@
 ZTG TFTP, a TFTP server and client for technicians, in Go, with an FTP server mode for devices that cannot use TFTP,
 for Windows (MSI, portable ZIP) and Linux (.deb, amd64 and arm64).
 Status: T1 and T2 merged; desktop, service and release packaging implemented; T7 (FTP mode) merged and ships in 0.4.0;
-T10 (Linux desktop and .deb, design section 18) in review; T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
+T10 (Linux desktop and .deb, design section 18) merged and ships in 0.5.0; T8 (HTTPS) and T9 (SCP) planned (design sections 16 and 17). Repository-wide
 conventions (one folder per tool, GitHub-hosted runners, actions pinned by SHA, dependencies public for at least 14
 days) are in the root README.
 

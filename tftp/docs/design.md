@@ -248,7 +248,7 @@ session; it does not make the password protected.
 | T7 | FTP server mode (section 16): protocol switch in the CLI and desktop app, one-time credentials, cleartext risk acceptance, TCP firewall rules | Merged; ships in 0.4.0 |
 | T8 | HTTPS server mode for devices that download images from a URL (FortiOS `execute restore image url`), per-session certificate, standard library only | Planned (section 17) |
 | T9 | SCP server mode, which also covers configuration restore; needs `golang.org/x/crypto/ssh`, justified when the slice starts | Planned (section 17) |
-| T10 | Linux desktop app and Debian packages for amd64 and arm64 (section 18) | Implemented; in review |
+| T10 | Linux desktop app and Debian packages for amd64 and arm64 (section 18) | Merged; ships in 0.5.0 |
 
 Each slice is reviewed before the next starts.
 
