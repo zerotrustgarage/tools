@@ -27,7 +27,7 @@ import (
 
 var version = "dev"
 
-const warning = "TFTP has no authentication or encryption. Never use for CUI. Prefer SCP, SFTP or HTTPS."
+const warning = "TFTP has no authentication or encryption. Never use for CUI. Where the device supports SCP, SFTP, HTTPS or FTPS, serve with that encrypted mode instead (serve --protocol scp, sftp, https or ftps)."
 
 // ftpWarning is shown before an FTP session can start and again when it does (design section 16).
 const ftpWarning = "FTP mode sends the password and every file in cleartext: anyone on the path can read them, and a captured password works until the session ends. Use it only on an isolated management link, never for CUI, and only for devices that offer no encrypted option. Start it with --accept-cleartext to accept that risk."
@@ -42,7 +42,7 @@ func main() {
 }
 func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprintln(out, "ZTG TFTP\n\nCommands: serve, get, put, findings, service, version, check-updates [--json]\nUse <command> --help for flags. serve --protocol ftp starts a cleartext FTP server instead.\n\n"+warning)
+		fmt.Fprintln(out, "ZTG TFTP\n\nCommands: serve, get, put, findings, service, version, check-updates [--json]\nUse <command> --help for flags. serve --protocol selects tftp (default), ftp (cleartext),\nor the encrypted ftps, https, scp and sftp modes.\n\n"+warning+"\n"+server.NotValidated)
 		return nil
 	}
 	if args[0] == "version" {
@@ -73,7 +73,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs.SetOutput(errOut)
 	c := server.Config{}
 	fs.StringVar(&c.Bind, "bind", "0.0.0.0", "local IP; wildcard expands to eligible IPv4 interfaces (use :: for IPv6)")
-	fs.IntVar(&c.Port, "port", 69, "UDP port for TFTP (default 69) or TCP port for FTP (default 21); use a high port for unprivileged testing")
+	fs.IntVar(&c.Port, "port", 69, "UDP port for TFTP (default 69), or TCP port for FTP and FTPS (21), HTTPS (443), SCP and SFTP (22); use a high port for unprivileged testing")
 	fs.DurationVar(&c.Duration, "for", time.Hour, "session duration; must be positive")
 	fs.BoolVar(&c.AllowPublic, "allow-public", false, "explicitly permit public local addresses")
 	fs.BoolVar(&c.SinglePort, "single-port", false, "answer all transfers from the listening port")
@@ -84,16 +84,19 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs.Int64Var(&c.UploadMax, "upload-max", store.DefaultUploadMax, "maximum bytes per upload (default 256 MiB)")
 	fs.Uint64Var(&c.FreeFloor, "free-floor", store.DefaultFreeFloor, "minimum free bytes to preserve in the drop box (must be positive)")
 	var allow, dir, scannerExport, passive string
-	var acceptCleartext bool
-	fs.StringVar(&c.Protocol, "protocol", server.TFTP, "tftp, or ftp (cleartext; requires --accept-cleartext)")
+	var acceptCleartext, noTLSReuse bool
+	fs.StringVar(&c.Protocol, "protocol", server.TFTP, "tftp; ftp (cleartext, requires --accept-cleartext); or the encrypted ftps, https, scp or sftp")
+	fs.StringVar(&c.CertFile, "cert", "", "FTPS and HTTPS only: PEM certificate to present instead of a per-session one")
+	fs.StringVar(&c.KeyFile, "key", "", "FTPS and HTTPS only: PEM private key for --cert (ECDSA P-256 or larger, or RSA 2048 or larger)")
 	fs.BoolVar(&acceptCleartext, "accept-cleartext", false, "FTP only: accept that the password and files cross the network unencrypted")
-	fs.StringVar(&passive, "passive-ports", "", "FTP only: passive data port range for firewalls, for example 50000-50100 (default: any free port)")
+	fs.BoolVar(&noTLSReuse, "allow-no-tls-reuse", false, "FTPS only: accept data connections that do not resume the control connection's TLS session (curl on Windows and other Schannel clients); the data connection must still come from the signed-in address")
+	fs.StringVar(&passive, "passive-ports", "", "FTP and FTPS only: passive data port range for firewalls, for example 50000-50100 (default: any free port)")
 	fs.StringVar(&c.Manifest, "manifest", "", "JSON approved-image manifest; serve only verified SHA-256 snapshots")
 	fs.StringVar(&scannerExport, "scanner", "", "ZTG Scanner JSON export; allow only hosts marked up")
 	fs.StringVar(&allow, "allow", "", "comma-separated source CIDRs; default: bound interface subnets")
 	fs.StringVar(&dir, "audit-dir", "", "session directory outside served root; default: sibling .ztg-tftp-sessions/<id>")
 	fs.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: ztg-tftp serve [flags] ROOT\nRead-only unless --upload selects a separate drop box.\n"+warning+"\n"+ftpWarning)
+		fmt.Fprintln(errOut, "Usage: ztg-tftp serve [flags] ROOT\nRead-only unless --upload selects a separate drop box.\n"+warning+"\n"+ftpWarning+"\n"+server.NotValidated)
 		fs.PrintDefaults()
 	}
 	if e := fs.Parse(args); e != nil {
@@ -105,21 +108,41 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if fs.NArg() != 1 {
 		return errors.New("serve requires a root directory (flags go before ROOT)")
 	}
-	if c.Protocol != server.TFTP && c.Protocol != server.FTP {
-		return errors.New("protocol must be tftp or ftp")
+	known := false
+	for _, p := range server.Protocols {
+		known = known || c.Protocol == p
 	}
-	if c.Protocol == server.TFTP && (acceptCleartext || passive != "") {
-		return errors.New("--accept-cleartext and --passive-ports apply to --protocol ftp only")
+	if !known {
+		return errors.New("protocol must be one of " + strings.Join(server.Protocols, ", "))
+	}
+	if (c.CertFile != "" || c.KeyFile != "") && c.Protocol != server.FTPS && c.Protocol != server.HTTPS {
+		return errors.New("--cert and --key apply to --protocol ftps and https only")
+	}
+	if c.Protocol != server.FTP && acceptCleartext {
+		return errors.New("--accept-cleartext applies to --protocol ftp only")
+	}
+	if noTLSReuse && c.Protocol != server.FTPS {
+		return errors.New("--allow-no-tls-reuse applies to --protocol ftps only")
+	}
+	c.AllowNoTLSReuse = noTLSReuse
+	if passive != "" && c.Protocol != server.FTP && c.Protocol != server.FTPS {
+		return errors.New("--passive-ports applies to --protocol ftp and ftps only")
 	}
 	if c.Protocol == server.FTP {
 		fmt.Fprintln(errOut, ftpWarning)
 		if !acceptCleartext {
 			return errors.New("FTP mode needs --accept-cleartext")
 		}
+		c.AcceptCleartext = true
+	}
+	if server.Encrypted(c.Protocol) {
+		fmt.Fprintln(errOut, server.NotValidated)
+	}
+	if server.Credentialed(c.Protocol) {
 		portSet := false
 		fs.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
 		if !portSet {
-			c.Port = 21
+			c.Port = server.DefaultPort(c.Protocol)
 		}
 		if passive != "" {
 			lo, hi, ok := strings.Cut(passive, "-")
@@ -130,7 +153,6 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 				return errors.New("passive-ports must look like 50000-50100")
 			}
 		}
-		c.AcceptCleartext = true
 		c.User, c.Password = server.Credentials()
 		c.AcceptedBy = session.AccountName()
 	}
@@ -197,10 +219,24 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 		log.Close()
 		return e
 	}
-	if c.Protocol == server.FTP {
+	switch {
+	case c.Protocol == server.FTP:
 		fmt.Fprintln(out, "Protocol: FTP (cleartext; never use for CUI)")
+	case server.Encrypted(c.Protocol):
+		_, module := server.FIPS()
+		fmt.Fprintf(out, "Protocol: %s (encrypted; FIPS 140-3 mode, Go Cryptographic Module %s)\n", server.Name(c.Protocol), module)
+		fmt.Fprintf(out, "Fingerprint (SHA-256): %s\n", s.Fingerprint())
+		fmt.Fprintln(out, "Not FedRAMP authorized; not assessed or validated for CMMC.")
+	}
+	if c.AllowNoTLSReuse {
+		fmt.Fprintln(out, "TLS session reuse: not required; data connections are checked by source address only")
+	}
+	if server.Credentialed(c.Protocol) {
 		fmt.Fprintln(out, "One-time user:", c.User)
 		fmt.Fprintln(out, "One-time password:", c.Password)
+	}
+	if c.Protocol == server.HTTPS {
+		fmt.Fprintln(out, "URL form for devices without a password prompt: https://ADDRESS/"+c.Password+"/FILE")
 	}
 	fmt.Fprintln(out, "Read-only root:", root)
 	if c.Upload != "" {

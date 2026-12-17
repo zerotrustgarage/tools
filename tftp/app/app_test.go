@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/fips140"
 	"errors"
 	"net"
 	"os"
@@ -138,5 +139,11 @@ func TestShutdownCancelsClientAndWaitsForTemporaryFileCleanup(t *testing.T) {
 	}
 	if err := a.Start(session.Request{}); err == nil {
 		t.Fatal("shutdown accepted a new server session")
+	}
+}
+
+func TestDesktopRunsInFIPSMode(t *testing.T) {
+	if !fips140.Enabled() {
+		t.Fatal("the desktop app must run in FIPS 140-3 mode (fips.go)")
 	}
 }

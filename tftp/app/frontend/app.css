@@ -49,7 +49,13 @@
 .risk strong{color:var(--high)}
 .risk p{font-size:12px;margin:6px 0 10px}
 .risk .check{margin:0;color:var(--text)}
-.credentials{font-family:var(--mono);color:var(--text);margin:4px 0 0}
+.credentials{font-family:var(--mono);color:var(--text);margin:4px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+.secure{border:1px solid var(--accent);border-radius:var(--radius);padding:10px 12px;margin-bottom:14px;background:var(--panel-2)}
+.secure strong{color:var(--accent)}
+.secure p{font-size:12px;margin:6px 0 10px}
+.secure .validated{color:var(--medium)}
+.secure .hint{color:var(--muted);margin:4px 0 0}
+.notice.secure{color:var(--accent)}
 .notice.cleartext{color:var(--high)}
 [hidden]{display:none!important}
 /* Title bar of the frameless window, as in ZTG Scanner (scanner/app/frontend/app.css). */

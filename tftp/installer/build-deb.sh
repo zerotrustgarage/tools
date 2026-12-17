@@ -27,4 +27,4 @@ deb_postinst linux/postinst
 # distribution and in minimal containers. Only the desktop app links system libraries.
 deb_lintian_override 'statically-linked-binary [usr/bin/ztg-tftp]'
 deb_finish "$out" net https://github.com/zerotrustgarage/tools/tree/main/tftp \
-  "time-boxed TFTP server and client for technicians" linux/description.txt libcap2-bin
+  "TFTP-first file transfer tool with encrypted modes" linux/description.txt libcap2-bin

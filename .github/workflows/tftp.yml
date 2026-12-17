@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ../scripts/ci/install-go.sh
       - name: Interoperability clients
-        run: ../scripts/ci/apt-install.sh curl tftp-hpa atftp
+        run: ../scripts/ci/apt-install.sh curl tftp-hpa atftp openssh-client
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: vet (Linux and Windows)
@@ -35,6 +35,12 @@ jobs:
           GOOS=windows GOARCH=amd64 go vet ./...
       - name: Race tests, decoder fuzz seeds and interoperability
         run: go test -race -v ./...
+      - name: Encrypted modes on the certified FIPS module and under fips140=only
+        run: |
+          # Release builds link Go Cryptographic Module v1.0.0 (CMVP #5247). fips140=only makes any
+          # non-approved algorithm fail, which proves the encrypted modes use approved ones only.
+          GOFIPS140=v1.0.0 go test -count=1 ./internal/server ./internal/session ./cmd/...
+          GODEBUG=fips140=only go test -count=1 -run 'FIPS|Encrypted|FTPS|HTTPS|SSH|SCP|SFTP' ./internal/server
       - name: Bounded decoder fuzzing
         run: |
           # Iteration counts, not wall time: a -fuzztime deadline can end in "context deadline exceeded".
@@ -49,12 +55,18 @@ jobs:
           # FTP mode (T7): control-line and data-address parsers; counts measured locally, about 3 s each.
           go test ./internal/ftpwire -run '^$' -fuzz '^FuzzParse$' -fuzztime 200000x -parallel 2
           go test ./internal/ftpwire -run '^$' -fuzz '^FuzzAddress$' -fuzztime 200000x -parallel 2
+          # Encrypted modes (section 19): HTTPS request paths, SFTP packets, scp commands and SCP control lines.
+          go test ./internal/server -run '^$' -fuzz '^FuzzHTTPSPath$' -fuzztime 75000x -parallel 2
+          go test ./internal/server -run '^$' -fuzz '^FuzzSFTPDecode$' -fuzztime 300000x -parallel 2
+          go test ./internal/server -run '^$' -fuzz '^FuzzSCPCommand$' -fuzztime 300000x -parallel 2
+          go test ./internal/server -run '^$' -fuzz '^FuzzSCPControl$' -fuzztime 300000x -parallel 2
       - name: Cross builds (unsigned)
         run: |
           mkdir -p dist
           for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64; do
             suffix=""; if [ "${target%/*}" = windows ]; then suffix=.exe; fi
-            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "dist/ztg-tftp-${target%/*}-${target#*/}$suffix" ./cmd/ztg-tftp
+            GOFIPS140=v1.0.0 GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "dist/ztg-tftp-${target%/*}-${target#*/}$suffix" ./cmd/ztg-tftp
+            go version -m "dist/ztg-tftp-${target%/*}-${target#*/}$suffix" | grep -q 'GOFIPS140=v1.0.0'
           done
 
   windows-uploads:
