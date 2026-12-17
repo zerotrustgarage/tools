@@ -169,7 +169,7 @@ upload tests and checks the native owner-only DACLs, locking and atomic commits.
 
 ## Desktop app
 
-Build the Windows desktop app and CLI with `app/build-windows.sh 0.4.0 amd64 dist/windows`
+Build the Windows desktop app and CLI with `app/build-windows.sh 0.5.0 amd64 dist/windows`
 from `tftp/` (Go must be on PATH). The app uses the same pinned Wails v2 version as Scanner.
 `ZTGTFTP.exe` needs Microsoft Edge WebView2 Runtime. It provides interface and folder selection,
 finite sessions with Extend/Stop, live byte counts/rates and negotiated options, collected-file
