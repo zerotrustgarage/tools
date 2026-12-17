@@ -16,11 +16,11 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zerotrustgarage/tools/tftp/internal/audit"
 	"github.com/zerotrustgarage/tools/tftp/internal/ftpwire"
-	"github.com/zerotrustgarage/tools/tftp/internal/policy"
 	"github.com/zerotrustgarage/tools/tftp/internal/store"
 )
 
@@ -75,85 +75,18 @@ func randomIndex(n int) int {
 	}
 }
 
-func (s *Server) validateFTP(service bool) error {
-	c := s.config
-	switch {
-	case service:
-		return errors.New("FTP mode is interactive only: its one-time credentials are never stored")
-	case !c.AcceptCleartext:
-		return errors.New("FTP sends the password and files in cleartext: accept that risk to start an FTP session")
-	case c.User == "" || len(c.Password) < 16:
-		return errors.New("FTP mode requires one-time credentials")
-	case c.SinglePort || len(c.Remap) > 0 || len(c.Templates) > 0:
-		return errors.New("single-port, remap and template options apply to TFTP only")
-	case c.PassiveMin != 0 || c.PassiveMax != 0:
-		if c.PassiveMin < 1024 || c.PassiveMax > 65535 || c.PassiveMin > c.PassiveMax {
-			return errors.New("passive ports must be a range within 1024..65535")
-		}
-	}
-	return nil
-}
-
-func (s *Server) listenFTP(addrs []netip.Addr) error {
-	for _, a := range addrs {
-		ln, e := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(netip.AddrPortFrom(a, uint16(s.config.Port))))
-		if e != nil {
-			for _, l := range s.tcp {
-				l.Close()
-			}
-			s.tcp = nil
-			return e
-		}
-		s.tcp = append(s.tcp, ln)
-	}
-	return nil
-}
-
+// acceptFTP serves FTP or FTPS control connections. A source over its connection limit hears 421.
 func (s *Server) acceptFTP(ctx context.Context, ln *net.TCPListener) {
-	defer s.wg.Done()
-	for {
-		c, e := ln.AcceptTCP()
-		if e != nil {
-			if ctx.Err() == nil {
-				s.mu.Lock()
-				if s.err == nil {
-					s.err = e
-				}
-				s.mu.Unlock()
-				s.cancel()
-			}
-			return
-		}
-		peer := c.RemoteAddr().(*net.TCPAddr).AddrPort()
-		local := c.LocalAddr().String()
-		if !policy.Allowed(peer.Addr(), s.config.Allow) {
-			// Principle 3: no banner and no reply outside the allowlist.
+	busy := func(c net.Conn) { io.WriteString(c, ftpwire.Reply(421, "Too many connections; try again later.")) }
+	s.acceptTCP(ctx, ln, busy, func(c *net.TCPConn, peer netip.AddrPort) {
+		f := &ftpConn{s: s, ctx: ctx, conn: c, peer: peer, local: c.LocalAddr().(*net.TCPAddr).AddrPort(), started: time.Now()}
+		stop := context.AfterFunc(ctx, func() {
+			writeQuiet(f.control(), ftpwire.Reply(421, "Session ended."))
 			c.Close()
-			s.refuseFTP(audit.Record{Op: "connect", Source: peer.String(), Local: local}, "outside-allowlist")
-			continue
-		}
-		if reason := s.guard.Acquire(peer.Addr().Unmap(), time.Now()); reason != "" {
-			c.SetWriteDeadline(time.Now().Add(time.Second))
-			io.WriteString(c, ftpwire.Reply(421, "Too many connections; try again later."))
-			c.Close()
-			s.refuseFTP(audit.Record{Op: "connect", Source: peer.String(), Local: local}, reason)
-			continue
-		}
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			defer s.guard.Release(peer.Addr().Unmap())
-			f := &ftpConn{s: s, ctx: ctx, conn: c, peer: peer, local: c.LocalAddr().(*net.TCPAddr).AddrPort(), started: time.Now()}
-			stop := context.AfterFunc(ctx, func() {
-				c.SetWriteDeadline(time.Now().Add(time.Second))
-				io.WriteString(c, ftpwire.Reply(421, "Session ended."))
-				c.Close()
-			})
-			defer stop()
-			defer c.Close()
-			f.serve()
-		}()
-	}
+		})
+		defer stop()
+		f.serve()
+	})
 }
 
 // refuseFTP writes a refusal, rate limited per source like TFTP refusals.
@@ -173,7 +106,8 @@ func (s *Server) refuseFTP(r audit.Record, reason string) {
 type ftpConn struct {
 	s           *Server
 	ctx         context.Context
-	conn        *net.TCPConn
+	mu          sync.Mutex // guards conn, which FTPS replaces with TLS after AUTH TLS
+	conn        net.Conn
 	r           *bufio.Reader
 	peer, local netip.AddrPort
 	started     time.Time
@@ -186,6 +120,9 @@ type ftpConn struct {
 	pasv        *net.TCPListener
 	active      netip.AddrPort
 }
+
+// control is the current control connection, for the goroutine that ends the session.
+func (f *ftpConn) control() net.Conn { f.mu.Lock(); defer f.mu.Unlock(); return f.conn }
 
 func (f *ftpConn) reply(code int, text string) error {
 	f.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))

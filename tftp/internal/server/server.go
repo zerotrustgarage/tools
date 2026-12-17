@@ -4,12 +4,14 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,13 +39,16 @@ type Config struct {
 	OnRecord                          func(audit.Record)
 	OnProgress                        func(audit.Record)
 
-	// Protocol is TFTP (the default) or FTP. FTP sessions need one-time credentials, an explicit
-	// acceptance of cleartext transfer, and optionally a passive port range (design section 16).
+	// Protocol is TFTP (the default) or one of the signed-in protocols in Protocols. Each of those needs
+	// one-time credentials; FTP also needs an explicit acceptance of cleartext transfer (design section
+	// 16), and the encrypted ones need FIPS 140-3 mode (section 19). FTP and FTPS may use a passive port
+	// range; FTPS and HTTPS may use the technician's certificate instead of a per-session one.
 	Protocol               string
 	User, Password         string
 	AcceptCleartext        bool
 	AcceptedBy             string
 	PassiveMin, PassiveMax int
+	CertFile, KeyFile      string
 }
 type Server struct {
 	config    Config
@@ -62,6 +67,10 @@ type Server struct {
 	timer     *time.Timer
 	deadline  time.Time
 	ctx       context.Context
+
+	tlsConfig   *tls.Config // FTPS and HTTPS
+	fingerprint string      // certificate or host key fingerprint for encrypted modes
+	ssh         *sshState   // SCP and SFTP
 }
 type listener struct {
 	conn  *net.UDPConn
@@ -160,15 +169,14 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 	if c.Audit == nil {
 		return nil, errors.New("audit output is required")
 	}
-	switch c.Protocol {
-	case "":
+	if c.Protocol == "" {
 		c.Protocol = TFTP
-	case TFTP, FTP:
-	default:
-		return nil, errors.New("protocol must be tftp or ftp")
 	}
-	if c.Protocol == FTP {
-		if e := (&Server{config: c}).validateFTP(service); e != nil {
+	if !validProtocol(c.Protocol) {
+		return nil, errors.New("protocol must be one of " + strings.Join(Protocols, ", "))
+	}
+	if Credentialed(c.Protocol) {
+		if e := (&Server{config: c}).validateCredentialed(service); e != nil {
 			return nil, e
 		}
 	}
@@ -217,11 +225,7 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 		}
 	}
 	ctx, cancel := context.WithCancel(parent)
-	label := audit.TFTP
-	if c.Protocol == FTP {
-		label = audit.FTP
-	}
-	s := &Server{config: c, store: root, drop: drop, guard: policy.New(), log: audit.Labeled(c.Audit, label), id: ID(), cancel: cancel, done: make(chan struct{}), ctx: ctx, deadline: time.Now().Add(c.Duration)}
+	s := &Server{config: c, store: root, drop: drop, guard: policy.New(), log: audit.Labeled(c.Audit, label(c.Protocol)), id: ID(), cancel: cancel, done: make(chan struct{}), ctx: ctx, deadline: time.Now().Add(c.Duration)}
 	if c.Duration > 0 {
 		s.timer = time.AfterFunc(c.Duration, cancel)
 	} else {
@@ -241,21 +245,12 @@ func start(parent context.Context, c Config, service bool) (*Server, error) {
 		cancel()
 		return nil, e
 	}
-	if c.Protocol == FTP {
-		if e = s.listenFTP(addrs); e != nil {
-			return fail(e)
-		}
-		// The acceptance is the first record, so an exported audit shows who took the risk.
-		s.record(audit.Record{Session: s.id, Transfer: ID(), Op: "session", Result: "complete", Reason: "cleartext-risk-accepted", Options: map[string]string{"protocol": FTP, "accepted_by": c.AcceptedBy, "user": c.User}})
-		if e = s.log.Err(); e != nil {
+	if Credentialed(c.Protocol) {
+		if e = s.startTCP(ctx, addrs); e != nil {
 			for _, l := range s.tcp {
 				l.Close()
 			}
 			return fail(e)
-		}
-		for _, l := range s.tcp {
-			s.wg.Add(1)
-			go s.acceptFTP(ctx, l)
 		}
 	} else {
 		for _, a := range addrs {
@@ -320,12 +315,7 @@ func (s *Server) Addresses() []string {
 
 // Protocol reports the protocol this session serves; Label is the text its audit records carry.
 func (s *Server) Protocol() string { return s.config.Protocol }
-func (s *Server) Label() string {
-	if s.config.Protocol == FTP {
-		return audit.FTP
-	}
-	return audit.TFTP
-}
+func (s *Server) Label() string    { return label(s.config.Protocol) }
 
 // Extend adds time to a running interactive session. Expired sessions cannot restart.
 func (s *Server) Extend(d time.Duration) error {

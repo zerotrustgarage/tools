@@ -36,6 +36,8 @@ type Record struct {
 const (
 	TFTP = "TFTP: no authentication or encryption; never use for CUI"
 	FTP  = "FTP: cleartext; credentials and files are not encrypted; never use for CUI"
+	// Encrypted follows the protocol name for FTPS, HTTPS, SCP and SFTP sessions.
+	Encrypted = "encrypted with FIPS 140-3 approved algorithms; ZTG TFTP is not FedRAMP authorized or CMMC validated"
 )
 
 type Log struct {
